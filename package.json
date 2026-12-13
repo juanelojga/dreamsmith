@@ -24,9 +24,10 @@
     "preview": "npm run trick:preview -- com.juanelojga.dreamsmith",
     "build": "npm run trick:build -- com.juanelojga.dreamsmith",
     "test": "npm run trick:test -- com.juanelojga.dreamsmith",
-    "verify": "npm run trick:verify -- com.juanelojga.dreamsmith",
-    "check": "npm run trick:check -- com.juanelojga.dreamsmith --strict",
-    "format": "prettier --write . && uvx ruff format . && uvx ruff check --fix ."
+    "verify": "npm run check:skills && npm run trick:verify -- com.juanelojga.dreamsmith",
+    "check": "npm run check:skills && npm run trick:check -- com.juanelojga.dreamsmith --strict",
+    "format": "prettier --write . && uvx ruff format . && uvx ruff check --fix .",
+    "check:skills": "node scripts/check-skills.mjs"
   },
   "devDependencies": {
     "@eslint/compat": "^2.1.1",

@@ -1,0 +1,12 @@
+{
+  "id": "com.juanelojga.dreamsmith",
+  "name": "Dreamsmith",
+  "version": "0.1.0",
+  "icon": "hugeicons:moon-02",
+  "entrypoint": "gui/index.html",
+  "app_support_dir": "com.juanelojga.dreamsmith",
+  "events": {},
+  "queries": {
+    "overview": { "params": {}, "handler": "scripts/run.sh", "returns": "object" }
+  }
+}

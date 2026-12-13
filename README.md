@@ -1,2 +1,47 @@
-# dreamsmith
-# dreamsmith
+# Dreamsmith
+
+Dreamsmith is a cozy fantasy crafting game in development as a Pana extension, called a **trick**. In the sleeping town of Somnara, you inherit a workshop with a broken loom and an unfinished grimoire.
+
+The planned first chapter, **The First Midnight**, spans seven nights. You’ll take commissions from townspeople, weave memories and emotions into dreams, and see how each delivery changes the town. The [game design document](docs/dreamsmith.md) covers the crafting rules, characters, and progression.
+
+## What works today
+
+The [Dreamsmith trick](com.juanelojga.dreamsmith/) opens a read-only workshop. Its sole query, `overview`, counts woven dreams in SQLite. A fresh workshop shows the empty loom. Crafting and commissions are still planned.
+
+## Run locally
+
+Use Node.js 22 or later, Python 3.12, and [uv](https://docs.astral.sh/uv/). From the repository root, initialize the Pana Design System submodule and install the JavaScript dependencies.
+
+```sh
+git submodule update --init --recursive
+npm ci
+```
+
+For UI development, run `npm run dev` and open the URL Vite prints. This mode uses a mock Pana SDK and reloads when you edit the source. If Linux reports a file watcher limit, run `CHOKIDAR_USEPOLLING=1 npm run dev`.
+
+To try the built interface with the Python handlers and a local SQLite database, run both commands below and open the preview URL printed in the terminal.
+
+```sh
+npm run build
+npm run preview
+```
+
+## Work on the trick
+
+| File or directory | Purpose |
+| --- | --- |
+| [manifest.json](com.juanelojga.dreamsmith/manifest.json) | Declares the trick ID, entry point, events, and queries. |
+| [SKILL.md](com.juanelojga.dreamsmith/SKILL.md) | Tells Pana when to call each handler in chat. |
+| [ui/src/](com.juanelojga.dreamsmith/ui/src/) | Contains the Svelte and TypeScript interface and mock SDK. |
+| [backend/app.py](com.juanelojga.dreamsmith/backend/app.py) | Defines Python handlers and SQLite migrations. |
+| [gui/](com.juanelojga.dreamsmith/gui/) | Contains the built files Pana serves directly. |
+
+Edit the interface in `ui/src/`, run `npm run build`, and commit the generated `gui/` alongside the source. For handler changes, use `npm run trick:add` or `npm run trick:remove` with the trick ID `com.juanelojga.dreamsmith`. The [Pana contributor guide](https://github.com/juanelojga/pana-system-design/blob/c7f4e4ad675303904c252173b8c78768625aefd6/docs/build-a-trick.md) covers the command syntax.
+
+## Check changes
+
+- `npm test` runs the UI and Python tests.
+- `npm run check` checks that the manifest, handlers, mock SDK, and chat instructions agree.
+- `npm run verify` runs those consistency checks, lints and type-checks the trick, then rebuilds the GUI and flags stale output.
+
+The template and build tools come from [pana-system-design at c7f4e4a](https://github.com/juanelojga/pana-system-design/tree/c7f4e4ad675303904c252173b8c78768625aefd6).

@@ -1,0 +1,51 @@
+{
+  "name": "dreamsmith",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": {
+    "./vite": {
+      "types": "./scripts/vite/pana-trick.d.mts",
+      "default": "./scripts/vite/pana-trick.mjs"
+    }
+  },
+  "scripts": {
+    "trick:dev": "node scripts/trick.mjs dev",
+    "trick:build": "node scripts/trick.mjs build",
+    "trick:test": "node scripts/trick.mjs test",
+    "trick:preview": "node scripts/trick.mjs preview",
+    "trick:verify": "node scripts/trick.mjs verify",
+    "trick:add": "node scripts/trick.mjs add",
+    "trick:remove": "node scripts/trick.mjs remove",
+    "trick:check": "node scripts/trick.mjs check",
+    "dev": "npm run trick:dev -- com.juanelojga.dreamsmith",
+    "preview": "npm run trick:preview -- com.juanelojga.dreamsmith",
+    "build": "npm run trick:build -- com.juanelojga.dreamsmith",
+    "test": "npm run trick:test -- com.juanelojga.dreamsmith",
+    "verify": "npm run trick:verify -- com.juanelojga.dreamsmith",
+    "check": "npm run trick:check -- com.juanelojga.dreamsmith --strict",
+    "format": "prettier --write . && uvx ruff format . && uvx ruff check --fix ."
+  },
+  "devDependencies": {
+    "@eslint/compat": "^2.1.1",
+    "@eslint/js": "^10.0.1",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@testing-library/svelte": "^5.4.2",
+    "@tsconfig/svelte": "^5.0.9",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-svelte": "^3.24.1",
+    "globals": "^17.15.0",
+    "jsdom": "^29.1.1",
+    "prettier": "^3.10.2",
+    "prettier-plugin-svelte": "^4.2.0",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

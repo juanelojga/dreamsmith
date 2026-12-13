@@ -38,10 +38,17 @@ npm run preview
 
 Edit the interface in `ui/src/`, run `npm run build`, and commit the generated `gui/` alongside the source. For handler changes, use `npm run trick:add` or `npm run trick:remove` with the trick ID `com.juanelojga.dreamsmith`. The [Pana contributor guide](https://github.com/juanelojga/pana-system-design/blob/c7f4e4ad675303904c252173b8c78768625aefd6/docs/build-a-trick.md) covers the command syntax.
 
+## Working with coding assistants
+
+Start with [AGENTS.md](AGENTS.md) and the [build-trick workflow](.agents/skills/build-trick/SKILL.md). Codex reads the [shared skills](.agents/skills/) directly. Claude Code imports the same instructions through [CLAUDE.md](CLAUDE.md) and uses symlinks in `.claude/skills/`. The trick’s own [SKILL.md](com.juanelojga.dreamsmith/SKILL.md) tells Pana how to use Dreamsmith in chat.
+
+See the [glossary](GLOSSARY.md), [issue tracker guide](docs/agents/issue-tracker.md), and [Pana references](docs/agents/platform.md) for project conventions.
+
 ## Check changes
 
 - `npm test` runs the UI and Python tests.
-- `npm run check` checks that the manifest, handlers, mock SDK, and chat instructions agree.
-- `npm run verify` runs those consistency checks, lints and type-checks the trick, then rebuilds the GUI and flags stale output.
+- `npm run check:skills` checks shared skills, invocation settings, and Claude Code links.
+- `npm run check` runs the skill check and checks that the manifest, handlers, mock SDK, and chat instructions agree.
+- `npm run verify` checks skills and handler consistency, lints and type-checks the trick, then rebuilds the GUI and flags stale output.
 
 The template and build tools come from [pana-system-design at c7f4e4a](https://github.com/juanelojga/pana-system-design/tree/c7f4e4ad675303904c252173b8c78768625aefd6).

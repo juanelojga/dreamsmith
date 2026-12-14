@@ -1,5 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import Settings from './Settings.svelte';
+  import Icon from './lib/Icon.svelte';
   import type { Api } from './lib/api';
   import Book from './Book.svelte';
   import ReadError from './ReadError.svelte';
@@ -23,6 +26,11 @@
   let checkpoint = $derived(draft?.scene === '29' || draft?.scene === '30' ? null : draft);
   let opened = $state<number | null>(null);
   let inside = $derived(summary && opened === summary.run);
+  const systemMotion = new MediaQuery('(prefers-reduced-motion: reduce)');
+  let still = $derived(
+    systemMotion.current || !!save?.settings.reduced || !!room.settingsDraft?.reduced,
+  );
+  let savedSettings = $state(false);
   let chapter = $derived(summary ? [summary.run, summary.cycle, draft?.scene].join('/') : '');
   let dismissed = $state('');
 
@@ -92,12 +100,8 @@
   });
 </script>
 
-<div
-  class="workshop"
-  class:still={save?.settings.reduced}
-  style:zoom={(save?.settings.scale ?? 100) / 100}
->
-  <Recovery {room} />
+<div class="workshop" class:still style:zoom={(save?.settings.scale ?? 100) / 100}>
+  {#if !room.pendingPreferences}<Recovery {room} />{/if}
   {#if room.error}
     <ReadError
       title={errorTitle}
@@ -161,7 +165,7 @@
                 <h1 tabindex="-1" class="pana-empty-state__title">New game</h1>
                 <p class="pana-empty-state__description">
                   {count ? 'Your earlier dreams still count.' : 'The Loom awaits its first dream.'}
-                  This preview is read-only. Ask Pana “How many dreams have I woven?”
+                  Starting a game is coming later. Ask Pana “How many dreams have I woven?”
                 </p>
               </div>
             </div>
@@ -176,6 +180,24 @@
               Book of Years
             </button>
           </div>
+          <div class="history">
+            <button
+              type="button"
+              class="pana-button pana-button--secondary"
+              data-sheet-open="settings"
+              disabled={room.savingSettings || (!room.pendingPreferences && room.spendingFrozen)}
+              onclick={() => {
+                savedSettings = false;
+                if (!room.settingsDraft) room.beginSettings();
+              }}
+            >
+              <Icon name="settings-01" /> Settings
+            </button>
+            {#if savedSettings}<p role="status">Settings saved.</p>
+            {:else if room.pendingPreferences && !room.savingSettings}
+              <p role="status">Open Settings to check the pending save.</p>
+            {/if}
+          </div>
         {/if}
       </div>
       {#if save}
@@ -186,3 +208,12 @@
     </div>
   {/if}
 </div>
+
+{#if save}
+  <Settings
+    {room}
+    {still}
+    systemMotion={systemMotion.current}
+    onsaved={() => (savedSettings = true)}
+  />
+{/if}

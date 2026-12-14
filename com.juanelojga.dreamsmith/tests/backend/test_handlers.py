@@ -12,7 +12,18 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from saves import BOOK, OPENING, RESUME, WEAVE, saved_book, saved_receipt, saved_workshop
+from saves import (
+    BOOK,
+    OPENING,
+    PREFERENCES,
+    QUIET,
+    RESUME,
+    WEAVE,
+    interrupt_receipt,
+    saved_book,
+    saved_receipt,
+    saved_workshop,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN = ROOT / "scripts" / "run.sh"
@@ -118,6 +129,14 @@ class Handlers(unittest.TestCase):
         path.write_text(published)
         self.assertEqual(self.run_handler("QUERY", "workshop"), RESUME)
 
+    def test_preferences_receipt_after_a_lost_reply(self) -> None:
+        self.run_handler("EVENT", "preferences", **PREFERENCES)
+        self.assertEqual(
+            self.run_handler("QUERY", "receipt", request_id=PREFERENCES["request_id"]),
+            {"ok": True, "revision": 1, "found": True, "event": "preferences", "result": QUIET},
+        )
+        self.assertEqual(self.run_handler("QUERY", "workshop")["revision"], 1)
+
     def test_receipt_replies(self) -> None:
         self.assertEqual(
             self.run_handler("QUERY", "receipt", request_id="before-play"),
@@ -155,6 +174,47 @@ class Handlers(unittest.TestCase):
             )
             self.assertEqual(self.run_handler("QUERY", "workshop"), RESUME)
             self.assertEqual(self.run_handler("QUERY", "overview"), {"ok": True, "count": 1})
+
+    def test_preferences_replies(self) -> None:
+        missing = PREFERENCES.copy()
+        del missing["keys"]
+        self.assertEqual(
+            self.run_handler("EVENT", "preferences", **missing),
+            {"ok": False, "error": "Missing keys."},
+        )
+        for _ in range(2):
+            self.assertEqual(self.run_handler("EVENT", "preferences", **PREFERENCES), QUIET)
+        for update, error in (
+            ({"request_id": ""}, "A request ID is required."),
+            ({"keys": "WLGV"}, "This request was already used for a different action."),
+            ({"request_id": "new"}, "The Workshop changed. Review it and try again."),
+            (
+                {"request_id": "new", "revision": 1, "scale": 1},
+                "Check the volume, text size and shortcut keys.",
+            ),
+            (
+                {"request_id": "new", "revision": 1, "keys": "WWGV"},
+                "Two actions cannot use the same key.",
+            ),
+        ):
+            self.assertEqual(
+                self.run_handler("EVENT", "preferences", **{**PREFERENCES, **update}),
+                {"ok": False, "error": error},
+            )
+        subprocess.run(["bash", ROOT / "install.sh"], env=self.env, check=True, timeout=30)
+        self.assertEqual(
+            self.run_handler("QUERY", "workshop"),
+            {**OPENING, "settings": QUIET["settings"], "revision": 1},
+        )
+
+    def test_preferences_receipt_failure_rolls_back(self) -> None:
+        with interrupt_receipt(self.data):
+            self.assertEqual(
+                self.run_handler("EVENT", "preferences", **PREFERENCES),
+                {"ok": False, "error": "Something went wrong. Try again."},
+            )
+        self.assertEqual(self.run_handler("QUERY", "workshop"), OPENING)
+        self.assertEqual(self.run_handler("EVENT", "preferences", **PREFERENCES), QUIET)
 
     def test_book_field_errors_and_unknown_entries(self) -> None:
         missing = "That celebration is not in the Book of Years."

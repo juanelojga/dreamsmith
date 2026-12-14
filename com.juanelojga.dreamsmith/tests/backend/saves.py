@@ -1,11 +1,15 @@
-"""Inputs for states that the read-only Trick cannot create yet."""
+"""Inputs for states that the Trick cannot create yet."""
 
 import json
 import sqlite3
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 OPENING = json.loads((Path(__file__).parents[1] / "opening.json").read_text())
 RESUME = json.loads((Path(__file__).parents[1] / "resume.json").read_text())
+QUIET = json.loads((Path(__file__).parents[1] / "preferences.json").read_text())
+PREFERENCES = {"request_id": "quiet", "revision": 0, **QUIET["settings"]}
 
 
 def saved_workshop(data: Path, version: str = "1") -> None:
@@ -64,3 +68,14 @@ def saved_book(data: Path) -> None:
                 (*(page[k] for k in header), json.dumps(snapshot)),
             )
     conn.close()
+
+
+@contextmanager
+def interrupt_receipt(data: Path) -> Iterator[None]:
+    with closing(sqlite3.connect(data / "data.db")) as conn:
+        conn.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON receipts
+            BEGIN SELECT RAISE(ABORT, 'Simulated failure'); END""")
+        try:
+            yield
+        finally:
+            conn.execute("DROP TRIGGER interrupt")

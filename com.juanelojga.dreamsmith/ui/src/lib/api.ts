@@ -36,19 +36,31 @@ export interface Draft {
   tree: string;
 }
 
+export type Settings = {
+  music: number;
+  effects: number;
+  scale: number;
+  labels: boolean;
+  reduced: boolean;
+  keys: string;
+};
+
+export type Preferences = Settings & { request_id: string; revision: number };
+
+export interface PreferencesReply extends Result {
+  request_id: string;
+  revision: number;
+  summary: Summary | null;
+  changes: { gold: number; ap: number; stock: never[]; discoveries: never[]; trust: number };
+  settings: Settings;
+}
+
 export interface WorkshopReply extends Result {
   revision: number;
   summary: Summary | null;
   letters: Letter[];
   draft: Draft | null;
-  settings: {
-    music: number;
-    effects: number;
-    scale: number;
-    labels: boolean;
-    reduced: boolean;
-    keys: string;
-  };
+  settings: Settings;
   unlocks: string[];
   influence: number[];
   townSequence: number;
@@ -121,6 +133,7 @@ export interface BookReply extends Result {
 export interface EventResult extends Result {
   request_id: string;
   revision: number;
+  settings?: Settings;
   dream?: { id: number; slots: string; match: number };
   changes?: { gold: number; ap: number };
 }
@@ -146,6 +159,8 @@ export function createApi(trick: TrickSdk) {
     trickId: trick.id,
     overview: async () => (await call(trick.query<Result & { count: number }>('overview'))).count,
     workshop: () => call(trick.query<WorkshopReply>('workshop')),
+    preferences: (input: Preferences) =>
+      call(trick.sendEvent<PreferencesReply>('preferences', input)),
     book: (input: { entry: string }) => call(trick.query<BookReply>('book', input)),
     receipt: (input: { request_id: string }) => call(trick.query<ReceiptReply>('receipt', input)),
     // pana:api (npm run trick:add inserts methods above this line)

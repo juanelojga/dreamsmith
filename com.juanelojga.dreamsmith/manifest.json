@@ -5,7 +5,21 @@
   "icon": "hugeicons:moon-02",
   "entrypoint": "gui/index.html",
   "app_support_dir": "com.juanelojga.dreamsmith",
-  "events": {},
+  "events": {
+    "preferences": {
+      "schema": {
+        "request_id": "string",
+        "revision": "integer",
+        "music": "integer",
+        "effects": "integer",
+        "scale": "integer",
+        "labels": "boolean",
+        "reduced": "boolean",
+        "keys": "string"
+      },
+      "handler": "scripts/run.sh"
+    }
+  },
   "queries": {
     "overview": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },
     "workshop": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },

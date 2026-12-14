@@ -11,6 +11,16 @@
   const ingredient = (id: string) => (id === '-' ? 'Empty' : jars[id]?.name);
   let tree = $derived(draft?.tree.split(','));
 
+  function quantities(slots: string) {
+    const counts: Record<string, number> = {};
+    for (const id of slots.split(',')) {
+      if (id !== '-') counts[id] = (counts[id] ?? 0) + 1;
+    }
+    return Object.entries(counts)
+      .map(([id, count]) => `${ingredient(id)} × ${count}`)
+      .join(' · ');
+  }
+
   function selection(id: string) {
     if (jars[id]) return 'Selected ingredient · ' + jars[id].name;
     if (places[id]) return 'Selected route · ' + places[id].name;
@@ -26,6 +36,7 @@
   {#if draft.selection}<p>{selection(draft.selection)}</p>{/if}
   {#if draft.slots}
     <p>{draft.slots.split(',').map(ingredient).join(' · ')}</p>
+    <p role="status" class="pana-visually-hidden">{quantities(draft.slots)}</p>
   {/if}
   {#if draft.tree && tree}
     <article>

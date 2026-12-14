@@ -3,6 +3,8 @@ import {
   type Api,
   type BookReply,
   type Draft,
+  type Preferences,
+  type Settings,
   type EventResult,
   type ReceiptReply,
   type WorkshopReply,
@@ -59,6 +61,13 @@ export class Workshop {
   private revision = $state(0);
   private intent = $state.raw<Intent | null>(null);
   recovery = $state.raw<Recovery | null>(null);
+
+  settingsDraft = $state<Settings | null>(null);
+  settingsError = $state('');
+  savingSettings = $state(false);
+  pendingPreferences = $state.raw<Preferences | null>(null);
+  private settingsBase = $state.raw<WorkshopReply | null>(null);
+  settingsChanged = $derived(this.settingsBase?.revision !== this.view?.workshop.revision);
 
   constructor(private api: Api) {}
 
@@ -159,6 +168,64 @@ export class Workshop {
     this.recovery = { phase: 'confirmed', event: intent.event, result, recovered };
     await this.afterEvent(result);
     this.intent = null;
+  }
+
+  beginSettings(keepEdits = false) {
+    const current = this.view?.workshop;
+    if (!current || this.savingSettings || this.pendingPreferences) return;
+    const settings = { ...current.settings };
+    if (keepEdits && this.settingsDraft && this.settingsBase) {
+      for (const key of Object.keys(settings) as (keyof Settings)[]) {
+        if (this.settingsDraft[key] !== this.settingsBase.settings[key])
+          Object.assign(settings, { [key]: this.settingsDraft[key] });
+      }
+    }
+    this.settingsBase = current;
+    this.settingsDraft = settings;
+    this.settingsError = '';
+  }
+
+  async saveSettings() {
+    if (this.savingSettings || !this.settingsDraft || !this.settingsBase) return false;
+    if (!this.pendingPreferences && (this.settingsChanged || this.spendingFrozen)) return false;
+    this.savingSettings = true;
+    this.settingsError = '';
+    try {
+      if (this.pendingPreferences) {
+        await this.checkAgain();
+      } else {
+        this.pendingPreferences = {
+          ...this.settingsDraft,
+          request_id: crypto.randomUUID(),
+          revision: this.settingsBase.revision,
+        };
+        await this.submit('preferences', this.pendingPreferences, this.api.preferences);
+      }
+      const outcome = this.recovery;
+      if (outcome?.phase === 'uncertain') {
+        this.settingsError = 'Could not confirm the save. Check again before changing settings.';
+        await this.refresh();
+        return false;
+      }
+      // Settings has its own status and error controls inside the dialog.
+      this.pendingPreferences = null;
+      this.recovery = null;
+      if (outcome?.phase !== 'confirmed') {
+        this.settingsError = outcome?.phase === 'failed' ? outcome.message : STALE;
+        return false;
+      }
+      const { result } = outcome;
+      // A16 only changes the profile. Keep the confirmed settings even if refresh fails.
+      if (this.view && this.view.workshop.revision < result.revision && result.settings) {
+        this.view = {
+          ...this.view,
+          workshop: { ...this.view.workshop, revision: result.revision, settings: result.settings },
+        };
+      }
+      return true;
+    } finally {
+      this.savingSettings = false;
+    }
   }
 
   selection = $state<BookSelection>(null);

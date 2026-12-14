@@ -1,7 +1,7 @@
 import book from '../../tests/book.json';
 import weave from '../../tests/weave.json';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import { createApi } from './lib/api';
 import { Trick } from './dev/mock-sdk';
@@ -65,11 +65,11 @@ it('keeps the room, focus and saved selections through refresh and failure', asy
   expect(screen.getByText(/Selected ingredient.*Moonlight Fragment/)).toBeTruthy();
   expect(screen.getByText('Current Commission')).toBeTruthy();
   expect(screen.getByText('A peaceful voyage among stars')).toBeTruthy();
-  expect(screen.getByText(/Forgotten Melody/)).toBeTruthy();
+  expect(screen.getByText(/Forgotten Melody · Moonlight Fragment/)).toBeTruthy();
   localStorage.setItem('mockMode', 'error');
   changed();
   expect((await screen.findByRole('alert')).textContent).not.toContain('500');
-  expect(screen.getByText(/Forgotten Melody/)).toBeTruthy();
+  expect(screen.getByText(/Forgotten Melody · Moonlight Fragment/)).toBeTruthy();
   localStorage.removeItem('mockMode');
   save({ ...resume, revision: 21, summary: { ...resume.summary, run: 3 } }, 2);
   await fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -96,6 +96,128 @@ it('shows the saved Tree without enabling edits', async () => {
   expect(screen.getByText(/Selected branch.*Growth/)).toBeTruthy();
   expect(screen.getByText(/Sleeping Bud.*Unborn Idea.*Seed/)).toBeTruthy();
   expect(screen.getByText(/Emphasis.*Discovery/)).toBeTruthy();
+});
+
+// Provide the browser primitives missing in jsdom and run Pana’s own controls.
+beforeAll(async () => {
+  window.matchMedia = () =>
+    ({
+      matches: false,
+      addEventListener() {},
+      removeEventListener() {},
+    }) as unknown as MediaQueryList;
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+    this.dispatchEvent(new Event('close'));
+  };
+  const controls = import.meta.glob(
+    '../../../vendor/pana-design-system/design/components/{dialog,bottomsheet,slider,textinput}/*.js',
+  );
+  await Promise.all(Object.values(controls).map((load) => load()));
+});
+
+it('saves settings before play and restores them on reopen', async () => {
+  open();
+  const button = await screen.findByRole('button', { name: 'Settings' });
+  await fireEvent.click(button);
+  await fireEvent.keyDown(screen.getByRole('slider', { name: 'Music' }), { key: 'Home' });
+  await fireEvent.click(screen.getByRole('switch', { name: /Reduce motion/ }));
+  await fireEvent.click(screen.getByRole('radio', { name: '150%' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Play sample' }));
+  expect(screen.getByText(/glass chime/i)).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+  expect(await screen.findByText('Settings saved.')).toBeTruthy();
+  expect(document.activeElement).toBe(button);
+  cleanup();
+  open();
+  await fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+  expect(screen.getByRole('slider', { name: 'Music' }).getAttribute('aria-valuenow')).toBe('0');
+  expect(screen.getByRole('switch', { name: /Reduce motion/, checked: true })).toBeTruthy();
+  expect(screen.getByRole('radio', { name: '150%', checked: true })).toBeTruthy();
+});
+
+it('keeps both bindings on conflict and ignores shortcuts during editing and modified keys', async () => {
+  save(resume, 1);
+  open();
+  await fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+  await fireEvent.click(screen.getByText('Controls'));
+  const loom = screen.getByRole<HTMLInputElement>('textbox', { name: 'Loom' });
+  const vault = screen.getByRole<HTMLInputElement>('textbox', { name: 'Vault' });
+  loom.focus();
+  await fireEvent.keyDown(loom, { key: 'v' });
+  const conflict = screen.getByRole('alert');
+  expect(conflict.textContent).toContain('Two actions cannot use the same key.');
+  expect(conflict.textContent).toMatch(/Loom.*Vault/);
+  expect(document.activeElement).toBe(loom);
+  expect([loom.value, vault.value]).toEqual(['L', 'V']);
+  await fireEvent.keyDown(loom, { key: 'a' });
+  expect(loom.value).toBe('A');
+  await fireEvent.click(screen.getByRole('button', { name: 'Restore defaults' }));
+  expect(loom.value).toBe('L');
+  await fireEvent.input(loom, { target: { value: 'b' } });
+  expect(loom.value).toBe('B');
+  await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+  await screen.findByText('Settings saved.');
+  for (const event of [
+    { key: 'b', ctrlKey: true },
+    { key: 'b', altKey: true },
+    { key: 'B', shiftKey: true },
+    { key: 'b', metaKey: true },
+    { key: 'l' },
+    { key: 'Tab' },
+    { key: 'Enter' },
+    { key: ' ' },
+    { key: 'Escape' },
+  ]) {
+    await fireEvent.keyDown(window, event);
+    expect(document.activeElement?.textContent).toContain('Settings');
+  }
+  for (const [key, name] of [
+    ['b', 'Loom'],
+    ['g', 'Grimoire'],
+    ['v', 'Vault'],
+    ['w', 'Workshop'],
+  ]) {
+    await fireEvent.keyDown(window, { key });
+    expect(document.activeElement?.textContent).toContain(name);
+  }
+});
+
+it('announces the ingredient names and quantities in the saved Loom', async () => {
+  save({ ...resume, draft: { ...resume.draft, slots: 'MEL,MOO,MEL,-,-' } }, 1);
+  open();
+  await fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+  expect(screen.getByText(/Forgotten Melody × 2.*Moonlight Fragment × 1/)).toBeTruthy();
+});
+
+it('keeps edits and the error after dismissing a pending save', async () => {
+  open();
+  const settings = await screen.findByRole('button', { name: 'Settings' });
+  await fireEvent.click(settings);
+  await fireEvent.click(screen.getByRole('radio', { name: '125%' }));
+  localStorage.setItem('mockMode', 'error');
+  await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+  const sheet = screen.getByRole<HTMLDialogElement>('dialog');
+  sheet.close();
+  await screen.findByText('Refresh failed');
+  localStorage.removeItem('mockMode');
+  await fireEvent.click(settings);
+  expect(screen.getByRole('radio', { name: '125%', checked: true })).toBeTruthy();
+  expect(screen.getByText(/Could not confirm/)).toBeTruthy();
+});
+
+it('returns focus to the editor after reviewing changes from chat', async () => {
+  open();
+  await fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+  save({ ...opening, revision: 1 }, 0);
+  changed();
+  const review = await screen.findByRole('button', { name: 'Review edits' });
+  review.focus();
+  await fireEvent.click(review);
+  expect(document.activeElement).toBe(screen.getByRole('slider', { name: 'Music' }));
 });
 
 it('opens the empty Book before play and retries a failed read', async () => {
@@ -160,7 +282,8 @@ it('resumes the current celebration at dawn and opens its page', async () => {
   expect(await screen.findByText('Workshop 3 · Cycle 1')).toBeTruthy();
   expect(screen.getByRole('img', { name: /lantern walk/ })).toBeTruthy();
   await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-  expect(screen.getByRole('heading', { name: 'Workshop stations' })).toBeTruthy();
+  const stations = screen.getByRole('heading', { name: /^Workshop stations\b/ });
+  expect(stations.getAttribute('aria-keyshortcuts')).toBe(resume.settings.keys[0]);
   expect(screen.queryByText('Morning after Midnight')).toBeNull();
 });
 

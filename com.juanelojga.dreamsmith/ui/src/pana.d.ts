@@ -16,4 +16,10 @@ interface Window {
     close(dialog: HTMLDialogElement): void;
   };
   PanaTooltip?: { attach(el: Element, label: string): void };
+  PanaSlider?: { attach(el: HTMLElement): void };
+  PanaTextInput?: { attach(el: HTMLElement): void };
+  PanaSheet: {
+    close(sheet: HTMLDialogElement): void;
+    compact: MediaQueryList;
+  };
 }

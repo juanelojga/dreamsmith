@@ -1,3 +1,4 @@
+import quiet from '../../../tests/preferences.json';
 import book from '../../../tests/book.json';
 import weave from '../../../tests/weave.json';
 import { Trick } from '../dev/mock-sdk';
@@ -53,6 +54,43 @@ describe('Workshop queries through the Mock SDK', () => {
     expect(await api.workshop()).toEqual(resume);
     localStorage.setItem('mockMode', 'unreadable');
     await expect(api.workshop()).rejects.toThrow('Something went wrong. Try again.');
+  });
+});
+
+describe('Preferences through the Mock SDK', () => {
+  afterEach(() => localStorage.clear());
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  const input = { request_id: 'quiet', revision: 0, ...quiet.settings };
+  it('remembers a complete snapshot and replays the original after later changes', async () => {
+    expect(await api.preferences(input)).toEqual(quiet);
+    const next = { ...opening.settings, request_id: 'reset', revision: 1 };
+    expect((await api.preferences(next)).revision).toBe(2);
+    expect(await api.preferences(input)).toEqual(quiet);
+    await expect(api.preferences({ ...input, revision: 2 })).rejects.toThrow(
+      'This request was already used for a different action.',
+    );
+    await expect(api.preferences({ ...input, request_id: 'old' })).rejects.toThrow(
+      'The Workshop changed. Review it and try again.',
+    );
+    expect(await api.workshop()).toEqual({ ...opening, revision: 2 });
+  });
+  it('rejects malformed settings before conflicts without changing the Workshop', async () => {
+    const sdk = Trick({ id: api.trickId });
+    for (const [fields, error] of [
+      [{ request_id: ' ' }, 'A request ID is required.'],
+      [{ keys: undefined }, 'Missing keys.'],
+      [{ labels: 1 }, 'labels must be true or false.'],
+      [{ music: false }, 'music must be a whole number.'],
+      [{ keys: 'ASDa' }, 'Check the volume, text size and shortcut keys.'],
+      [{ keys: 'AAAA', scale: 110 }, 'Check the volume, text size and shortcut keys.'],
+      [{ keys: 'ASDA' }, 'Two actions cannot use the same key.'],
+    ] as const) {
+      expect(await sdk.sendEvent('preferences', { ...input, ...fields })).toEqual({
+        ok: false,
+        error,
+      });
+    }
+    expect(await api.workshop()).toEqual(opening);
   });
 });
 

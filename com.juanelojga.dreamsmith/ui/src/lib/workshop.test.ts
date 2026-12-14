@@ -1,3 +1,4 @@
+import { Trick } from '../dev/mock-sdk';
 import pages from '../../../tests/book.json';
 import type { BookPage, BookReply } from './api';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -25,6 +26,7 @@ function session() {
 }
 
 afterEach(() => {
+  localStorage.clear();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -87,6 +89,77 @@ it('polls only while visible, refreshes on return and stops on teardown', async 
   update({ revision: 22 });
   await vi.advanceTimersByTimeAsync(10000);
   expect(store.view?.workshop.revision).toBe(21);
+});
+
+it('keeps edits after a chat change and saves once after review', async () => {
+  localStorage.clear();
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  const room = new Workshop(api);
+  await room.refresh();
+  room.beginSettings();
+  room.settingsDraft!.music = 25;
+  await api.preferences({ ...saved.settings, request_id: 'chat', revision: 0, effects: 17 });
+  expect(await room.saveSettings()).toBe(false);
+  expect(room.settingsError).toBe('The Workshop changed. Review it and try again.');
+  expect(room.view?.workshop.settings.effects).toBe(17);
+  expect(room.settingsDraft?.music).toBe(25);
+  room.beginSettings();
+  room.settingsDraft!.music = 25;
+  const saving = room.saveSettings();
+  expect(await room.saveSettings()).toBe(false);
+  expect(await saving).toBe(true);
+  expect(room.view?.workshop.revision).toBe(2);
+  expect(room.view?.workshop.settings).toEqual({ ...saved.settings, music: 25, effects: 17 });
+});
+
+it('retains an unconfirmed intent and edited values during transport failure', async () => {
+  const room = new Workshop(createApi(Trick({ id: 'com.juanelojga.dreamsmith' })));
+  await room.refresh();
+  room.beginSettings();
+  room.settingsDraft!.labels = false;
+  localStorage.setItem('mockMode', 'error');
+  expect(await room.saveSettings()).toBe(false);
+  localStorage.removeItem('mockMode');
+  expect(room.settingsDraft?.labels).toBe(false);
+  expect(room.settingsError).toMatch(/confirm/);
+  expect(room.pendingPreferences).toMatchObject({ revision: 0, labels: false });
+  await room.refresh();
+  expect(room.view?.workshop.settings.labels).toBe(true);
+  expect(await room.saveSettings()).toBe(true);
+  expect(room.pendingPreferences).toBeNull();
+  expect(room.view?.workshop.settings.labels).toBe(false);
+});
+
+it('applies confirmed settings when the follow-up Workshop read fails', async () => {
+  const room = new Workshop(createApi(Trick({ id: 'com.juanelojga.dreamsmith' })));
+  await room.refresh();
+  room.beginSettings();
+  room.settingsDraft!.keys = 'ZLGV';
+  localStorage.setItem('mockMode', 'unreadable');
+  expect(await room.saveSettings()).toBe(true);
+  expect(room.view?.workshop.settings.keys).toBe('ZLGV');
+  expect(room.view?.workshop.revision).toBe(1);
+  expect(room.error).toBe('Something went wrong. Try again.');
+});
+
+it('confirms a lost Settings reply by receipt without submitting a second Event', async () => {
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  const save = api.preferences;
+  const send = vi.spyOn(api, 'preferences').mockImplementationOnce(async (input) => {
+    await save(input);
+    throw new Error('Response lost after commit');
+  });
+  const lookup = vi.spyOn(api, 'receipt');
+  const room = new Workshop(api);
+  await room.refresh();
+  room.beginSettings();
+  room.settingsDraft!.effects = 9;
+  expect(await room.saveSettings()).toBe(true);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(lookup).toHaveBeenCalledWith({ request_id: send.mock.calls[0][0].request_id });
+  expect(room.view?.workshop.settings.effects).toBe(9);
+  expect(room.view?.workshop.revision).toBe(1);
+  expect(room.spendingFrozen).toBe(false);
 });
 
 it('keeps the selected page when an earlier Book request finishes late', async () => {

@@ -1,3 +1,4 @@
+import { Loom } from './loom.svelte';
 import {
   askEvent,
   HandlerError,
@@ -180,6 +181,7 @@ export class Workshop {
       result.run &&
       result.run > (this.view?.workshop.summary?.run ?? 0)
     ) {
+      this.closeLoom(true);
       this.edits = null;
       this.view = null;
     }
@@ -267,6 +269,23 @@ export class Workshop {
     } finally {
       this.savingSettings = false;
     }
+  }
+
+  loom = $state.raw<Loom | null>(null);
+  private loomOpen = false;
+
+  openLoom(order?: string) {
+    const save = this.view?.workshop;
+    if (!save?.summary?.repaired) return;
+    this.loomOpen = true;
+    this.loom ??= new Loom(this.api, save, () => void this.refresh());
+    return this.loom.select(save, order);
+  }
+
+  closeLoom(reset = false) {
+    this.loomOpen = false;
+    this.loom?.close();
+    if (reset) this.loom = null;
   }
 
   // Keep the balance and prices together until both reads agree on the revision.
@@ -456,7 +475,10 @@ export class Workshop {
             : workshop.townSequence < previous.townSequence)
         )
           continue;
-        if (run !== priorRun) this.edits = null;
+        if (run !== priorRun) {
+          this.closeLoom(true);
+          this.edits = null;
+        }
         this.revision = workshop.revision;
         this.error = '';
         if (
@@ -465,8 +487,12 @@ export class Workshop {
           count !== this.view?.count
         )
           this.view = { workshop, count };
-        if (this.suppliesOpen && workshop.revision !== previous?.revision)
-          await this.readSupplies(run === priorRun);
+        if ((this.suppliesOpen || this.loomOpen) && workshop.revision !== previous?.revision) {
+          await Promise.all([
+            this.suppliesOpen && this.readSupplies(run === priorRun),
+            this.loomOpen && this.openLoom(),
+          ]);
+        }
         if (this.order && workshop.revision !== previous?.revision) {
           const keep = run === priorRun && workshop.letters.some((l) => l.id === this.order);
           void this.inspect(keep ? this.order : null);

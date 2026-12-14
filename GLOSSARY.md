@@ -10,6 +10,12 @@ Use these terms when discussing [Dreamsmith](docs/dreamsmith.md) and its Pana in
 
 **Loom** is the workshop tool for combining ingredients into a dream.
 
+**Draft** is the editable arrangement of five **Loom** sockets. A practice draft has no **Commission**.
+
+**Preview** is a free comparison of a **Draft** against a **Commission** or in practice. It reserves no ingredients and earns no discoveries.
+
+**Reaction** is the effect of two neighboring ingredients in a particular order. A loose thread marks an undiscovered **Reaction**.
+
 **Vault** holds the ingredients the Dreamsmith owns. Each jar tracks one ingredient, even when empty.
 
 **Town supplies** are the seven ingredients the town sets aside for the Midnight Tree when it blooms. This reserve is separate from the **Vault**.

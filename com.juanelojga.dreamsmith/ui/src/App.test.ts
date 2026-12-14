@@ -926,3 +926,74 @@ it('withdraws the old offer when the accepted terms fail to refresh', async () =
   await screen.findByText('Next socket · Foundation');
   expect(screen.getByText('2 of 3 places free')).toBeTruthy();
 });
+
+it('previews Orion, swaps sockets, undoes both edits and compares practice without saving', async () => {
+  const before = JSON.stringify({
+    workshop: resume,
+    stock: { MOO: 2, MEL: 2, LAU: 2, OCE: 2, PEA: 2 },
+  });
+  localStorage.setItem('mock-' + id, before);
+  open();
+  await inspect(/^Loom/);
+  expect(await screen.findByText('Fill all five sockets before weaving.')).toBeTruthy();
+  await inspect('Restore suggestion');
+  expect(await screen.findByText(/92% match.*99 G/)).toBeTruthy();
+  await inspect(/Foundation.*Forgotten Melody/);
+  await inspect('Swap with…');
+  await inspect(/Landscape.*Moonlight Fragment/);
+  expect(
+    await screen.findByRole('button', { name: /Foundation.*Moonlight Fragment/ }),
+  ).toBeTruthy();
+  await inspect('Undo');
+  expect(await screen.findByText(/92% match.*99 G/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole('radio', { name: 'Practice' }));
+  expect(await screen.findByText('That Commission is unavailable.')).toBeTruthy();
+  expect(screen.queryByText(/92% match/)).toBeNull();
+  await inspect('Undo');
+  expect(screen.getByRole('button', { name: /Narrative.*Empty/ })).toBeTruthy();
+  expect(localStorage.getItem('mock-' + id)).toBe(before);
+});
+
+it('retries a failed preview, compares Pearl before placing it and keeps the draft on a source trip', async () => {
+  const order = '2ROW';
+  const workshop = {
+    ...resume,
+    summary: { ...resume.summary, day: 2 },
+    letters: [{ ...resume.letters[0], id: order, visitor: 'ROW', tier: 'P', fee: 100 }],
+    draft: { ...resume.draft, order, slots: 'MOO,ORC,DUS,IDE,LAU' },
+  };
+  const db = { workshop, stock: { MOO: 1, ORC: 1, DUS: 1, LAU: 1, PEA: 1 } };
+  localStorage.setItem('mock-' + id, JSON.stringify(db));
+  const api = createApi(Trick({ id }));
+  vi.spyOn(api, 'preview').mockRejectedValueOnce(new Error('offline'));
+  render(App, { api });
+  await inspect(/^Correspondence/);
+  await inspect(/^Rowan/);
+  await inspect('Preview at Loom');
+  await inspect('Try again');
+  expect((await screen.findByRole('alert')).textContent).toContain('Stability 19');
+  await inspect(/^Landscape/);
+  vi.mocked(api.preview).mockRejectedValueOnce(new Error('offline'));
+  await inspect('Try Pearl');
+  await inspect('Try again');
+  const place = await screen.findByRole('button', { name: 'Place Silent Pearl' });
+  expect(screen.getByRole('button', { name: /Landscape.*Midnight Orchid/ })).toBeTruthy();
+  await fireEvent.click(place);
+  expect(screen.getByRole('button', { name: /Landscape.*Silent Pearl/ })).toBeTruthy();
+  await inspect(/^Find /);
+  await inspect('Loom');
+  expect(screen.getByRole('button', { name: /Landscape.*Silent Pearl/ })).toBeTruthy();
+  await inspect('Undo');
+  expect((await screen.findByRole('alert')).textContent).toContain('Stability 19');
+  localStorage.setItem(
+    'mock-' + id,
+    JSON.stringify({
+      ...db,
+      workshop: { ...workshop, revision: 20 },
+      stock: { ...db.stock, IDE: 1 },
+    }),
+  );
+  changed();
+  expect(await screen.findByText('This dream needs at least 20 stability.')).toBeTruthy();
+  expect(screen.queryByText(/^Short 1/)).toBeNull();
+});

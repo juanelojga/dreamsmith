@@ -1,3 +1,5 @@
+import partialPreview from '../../../tests/preview.json';
+import type { PreviewReply } from './api';
 import { Trick } from '../dev/mock-sdk';
 import pages from '../../../tests/book.json';
 import type { BookPage, BookReply } from './api';
@@ -384,4 +386,40 @@ it('refreshes open supplies at the Workshop revision and forgets them on replace
   load(22, 3, 2);
   await room.refresh();
   expect(room.supplies).toBeNull();
+});
+
+it('ignores obsolete previews after edits, Undo, chat refresh and replacement', async () => {
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  const current = { ...saved, draft: null };
+  const read = vi.spyOn(api, 'workshop').mockResolvedValue(current);
+  const room = new Workshop(api);
+  await room.refresh();
+  let resolve!: (value: PreviewReply) => void;
+  const first = new Promise<PreviewReply>((done) => (resolve = done));
+  const preview = vi
+    .spyOn(api, 'preview')
+    .mockReturnValueOnce(first)
+    .mockResolvedValue(partialPreview);
+  const initial = room.openLoom('');
+  await room.loom!.edit('MEL,MOO,LAU,-,-');
+  resolve({ ...partialPreview, traits: [0, 0, 0, 0, 0, 0, 20] });
+  await initial;
+  expect(room.loom?.result?.traits).toEqual(partialPreview.traits);
+  let reject!: (error: Error) => void;
+  const late = new Promise<PreviewReply>((_, fail) => (reject = fail));
+  preview.mockReturnValueOnce(late);
+  const edit = room.loom!.edit('MEL,MOO,-,-,-');
+  await room.loom!.undo();
+  reject(new Error('lost'));
+  await edit;
+  expect(room.loom?.error).toBe('');
+  expect(room.loom?.slots).toBe('MEL,MOO,LAU,-,-');
+  read.mockResolvedValue({ ...current, revision: 20 });
+  preview.mockResolvedValue({ ...partialPreview, revision: 20 });
+  await room.refresh();
+  expect(room.loom?.slots).toBe('MEL,MOO,LAU,-,-');
+  expect(room.loom?.result?.revision).toBe(20);
+  read.mockResolvedValue({ ...current, revision: 21, summary: { ...saved.summary!, run: 3 } });
+  await room.refresh();
+  expect(room.loom).toBeNull();
 });

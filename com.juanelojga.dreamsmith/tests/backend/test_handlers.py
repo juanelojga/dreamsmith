@@ -31,6 +31,7 @@ from saves import (
     WEAVE,
     independent_dawn,
     interrupt_receipt,
+    rowan_morning,
     saved_book,
     saved_receipt,
     saved_workshop,
@@ -599,6 +600,46 @@ class Handlers(unittest.TestCase):
         )
         self.assertEqual(self.run_handler("QUERY", "supplies"), reply)
         self.assertEqual(self.run_handler("QUERY", "workshop"), before)
+
+    def test_preview_replies(self) -> None:
+        preview = {"order": "2ROW", "slots": "MOO,OCE,ORC,MEL,STA"}
+        self.assertEqual(
+            self.run_handler("QUERY", "preview", **preview),
+            {"ok": False, "error": "Start or continue a world first."},
+        )
+        self.run_handler("EVENT", "new_game", **START)
+        rowan_morning(self.data)
+
+        def snapshot() -> list[dict[str, Any]]:
+            return [
+                self.run_handler("QUERY", name) for name in ("workshop", "supplies", "overview")
+            ]
+
+        before = snapshot()
+        for params, message in [
+            ({}, "Missing order."),
+            ({"order": ""}, "Missing slots."),
+            ({"order": "2row", "slots": ""}, "That Commission is unavailable."),
+            (
+                {"order": "", "slots": "?"},
+                "Choose five valid slots, using a blank for an empty one.",
+            ),
+        ]:
+            self.assertEqual(
+                self.run_handler("QUERY", "preview", **params), {"ok": False, "error": message}
+            )
+        reply = self.run_handler("QUERY", "preview", **preview)
+        self.assertEqual((reply["revision"], reply["match"], reply["payout"]), (1, 88, 138))
+        self.assertEqual(reply["reactions"][1], {"left": 4})
+        self.assertEqual(self.run_handler("QUERY", "preview", **preview), reply)
+        self.assertEqual(snapshot(), before)
+
+    def test_preview_saved_draft(self) -> None:
+        self.run_handler("QUERY", "workshop")
+        saved_workshop(self.data)
+        reply = self.run_handler("QUERY", "preview", order="1ORI", slots="MEL,MOO,LAU,-,-")
+        self.assertEqual(reply, json.loads((ROOT / "tests/preview.json").read_text()))
+        self.assertEqual(self.run_handler("QUERY", "workshop"), RESUME)
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 

@@ -30,11 +30,13 @@
   const tiers = { R: 'Routine', P: 'Personal', L: 'Luxury', X: 'Experimental' };
   let width = $state(0);
   let comparison = $derived(terms.dream ? 'Target and woven traits' : 'Target traits');
-  import { traits, layers } from './lib/traits';
+  import { traits, layers, suggestion } from './lib/traits';
   let next = $derived(
-    save.draft?.order === letter.id && save.draft.slots
-      ? save.draft.slots.split(',').indexOf('-')
-      : 0,
+    room.loom
+      ? room.loom.slots.split(',').indexOf('-')
+      : save.draft?.order === letter.id && save.draft.slots
+        ? save.draft.slots.split(',').indexOf('-')
+        : 0,
   );
   let name = $derived(names[letter.visitor].name);
   let critical = $derived(traits.filter((_, i) => terms.weights[i] === 2));
@@ -138,7 +140,7 @@
       <div>
         <h3>Orion’s first recipe</h3>
         {#if next >= 0}<p>Next socket · {layers[next]}</p>{/if}
-        <p>Suggestion · {sequence('MEL,MOO,LAU,OCE,PEA')}</p>
+        <p>Suggestion · {sequence(suggestion)}</p>
       </div>
     {/if}
     {#if terms.dream}
@@ -163,7 +165,7 @@
         <p>{sequence(terms.dream.slots)}</p>
       </div>
     {/if}
-    {#if letter.status === 'available'}{@render actions(terms)}{/if}
+    {@render actions(terms)}
     <div bind:clientWidth={width}>
       <h3>{comparison}</h3>
       <p>Critical traits count twice.</p>

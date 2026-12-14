@@ -55,6 +55,11 @@
       "handler": "scripts/run.sh",
       "returns": "object"
     },
-    "supplies": { "params": {}, "handler": "scripts/run.sh", "returns": "object" }
+    "supplies": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },
+    "preview": {
+      "params": { "order": "string", "slots": "string" },
+      "handler": "scripts/run.sh",
+      "returns": "object"
+    }
   }
 }

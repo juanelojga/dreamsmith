@@ -114,3 +114,19 @@ def independent_dawn(data: Path) -> None:
             CREATE TRIGGER no_reset BEFORE DELETE ON visits
                 BEGIN SELECT RAISE(ABORT, 'Reset'); END;
         """)
+
+
+def rowan_morning(data: Path) -> None:
+    independent_dawn(data)
+    with closing(sqlite3.connect(data / "data.db")) as conn:
+        conn.executescript("""
+            INSERT INTO commissions VALUES (1,'2ROW','ROW',3,'accepted',0,NULL,NULL,NULL);
+            INSERT INTO commissions VALUES (1,'3MER','MER',3,'accepted',0,NULL,NULL,NULL);
+            INSERT INTO commissions VALUES
+                (1,'1ORI','ORI',1,'resolved',0,1,99,'I counted a new star.');
+            INSERT INTO discoveries VALUES (1,'R01',2,'weave');
+            INSERT OR REPLACE INTO stock VALUES
+                (1,'ORC',1),(1,'STA',1),(1,'IDE',1),(1,'INK',1),(1,'DUS',1);
+            CREATE TRIGGER no_discovery BEFORE INSERT ON discoveries
+                BEGIN SELECT RAISE(ABORT, 'New discovery'); END;
+        """)

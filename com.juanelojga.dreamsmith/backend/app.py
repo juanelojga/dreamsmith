@@ -2,7 +2,9 @@
 
 import json
 import sqlite3
+from collections import Counter
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -803,21 +805,37 @@ def places_left(letters: list[dict[str, Any]]) -> int:
     return COUNTER_PLACES - sum(item["status"] in ("accepted", "crafted") for item in letters)
 
 
+def current_letters(
+    conn: sqlite3.Connection,
+) -> tuple[sqlite3.Row, dict[str, Any], list[dict[str, Any]]]:
+    world = conn.execute(
+        """SELECT w.*, p.revision FROM profile p JOIN worlds w ON w.id=p.current_run
+           WHERE p.id=1 AND w.status='active'"""
+    ).fetchone()
+    if world is None:
+        raise Fail("Start or continue a world first.")
+    catalog = load_catalog(world["content_version"])
+    letters = read_letters(conn, world["id"], catalog)
+    return world, catalog, letters
+
+
+def find_letter(letters: list[dict[str, Any]], order: str) -> dict[str, Any]:
+    letter = next((item for item in letters if item["id"] == order), None)
+    if letter is None:
+        raise Fail("That Commission is unavailable.")
+    return letter
+
+
+def trait_weights(visitor: dict[str, Any]) -> list[int]:
+    return [2 if trait in visitor["critical"] else 1 for trait in TRAIT_ORDER]
+
+
 @trick.handler("commission")
 def commission() -> Result:
     order = trick.param("order")
     with trick.db() as conn:
-        world = conn.execute(
-            """SELECT w.*, p.revision FROM profile p JOIN worlds w ON w.id=p.current_run
-               WHERE p.id=1 AND w.status='active'"""
-        ).fetchone()
-        if world is None:
-            raise Fail("Start or continue a world first.")
-        catalog = load_catalog(world["content_version"])
-        letters = read_letters(conn, world["id"], catalog)
-        letter = next((item for item in letters if item["id"] == order), None)
-        if letter is None:
-            raise Fail("That Commission is unavailable.")
+        world, catalog, letters = current_letters(conn)
+        letter = find_letter(letters, order)
         visitor = catalog["visitors"][letter["visitor"]]
         daytime = world["phase"] != "night"
         dream = (
@@ -830,7 +848,7 @@ def commission() -> Result:
             "revision": world["revision"],
             "letter": letter,
             "target": visitor["target"],
-            "weights": [2 if trait in visitor["critical"] else 1 for trait in TRAIT_ORDER],
+            "weights": trait_weights(visitor),
             "required": visitor["required"],
             "forbidden": visitor["forbidden"],
             "canAsk": daytime and letter["status"] in ASKABLE,
@@ -1020,6 +1038,172 @@ def supplies() -> Result:
             "barterAvailable": status.get("barter") == "open",
             "reserve": [{"item": key, "quantity": 1} for key in reserve],
         }
+
+
+LAYER_TRAITS = "NASIT"
+MIN_STABILITY = 20
+
+
+@dataclass
+class Loom:
+    world: sqlite3.Row
+    catalog: dict[str, Any]
+    letter: dict[str, Any] | None
+    stock: dict[str, int]
+    known: set[str]
+
+    def reactions(self, ids: list[str], totals: list[int]) -> list[dict[str, Any]]:
+        active: list[dict[str, Any]] = []
+        if self.world["day"] == 1:
+            return active
+        for left in range(1, LOOM_SOCKETS):
+            for key, row in self.catalog["reactions"].items():
+                if row["pair"] != ids[left - 1 : left + 1]:
+                    continue
+                for trait, delta in row["delta"].items():
+                    totals[TRAIT_ORDER.index(trait)] += delta * 100
+                thread: dict[str, Any] = {"left": left}
+                if key in self.known:
+                    thread.update(id=key, name=row["name"], delta=row["delta"])
+                active.append(thread)
+                break
+        return active
+
+    def score(self, ids: list[str]) -> dict[str, Any]:
+        totals = [0, 0, 0, 0, 0, 0, 2000]
+        motifs: list[str] = []
+        contributions = []
+        empty = []
+        for slot, item in enumerate(ids, 1):
+            if item == "-":
+                empty.append(slot)
+                continue
+            jar = self.catalog["ingredients"][item]
+            if jar["motif"] not in motifs:
+                motifs.append(jar["motif"])
+            base = jar["traits"]
+            boosted = TRAIT_ORDER.index(LAYER_TRAITS[slot - 1])
+            bonus = base[boosted] * 35
+            for index, value in enumerate(base):
+                totals[index] += value * 100
+            totals[boosted] += bonus
+            contributions.append({"slot": slot, "item": item, "base": base, "bonus": bonus})
+        reactions = self.reactions(ids, totals)
+        # Negative rounded values clamp to zero, including negative halves.
+        traits = [min(100, max(0, (n + 50) // 100)) for n in totals]
+        penalties = {"required": 0, "forbidden": 0}
+        match = payout = None
+        if self.letter and not empty:
+            visitor = self.catalog["visitors"][self.letter["visitor"]]
+            if visitor["required"] not in motifs:
+                penalties["required"] = 15
+            if visitor["forbidden"] in motifs:
+                penalties["forbidden"] = 20
+            weights = trait_weights(visitor)
+            difference = sum(
+                abs(a - b) * w for a, b, w in zip(traits, visitor["target"], weights, strict=True)
+            )
+            divisor = sum(weights)
+            points = (100 - sum(penalties.values())) * divisor - difference
+            match = max(0, (points + divisor // 2) // divisor)
+            payout = projection(self.letter, match)[0]
+        return {
+            "traits": traits,
+            "contributions": contributions,
+            "motifs": motifs,
+            "empty": empty,
+            "reactions": reactions,
+            "penalties": penalties,
+            "match": match,
+            "payout": payout,
+            "stable": traits[-1] >= MIN_STABILITY,
+        }
+
+    def reason(self, score: dict[str, Any], missing: list[dict[str, Any]]) -> str | None:
+        if not self.letter:
+            return "That Commission is unavailable."
+        if not self.world["repaired"]:
+            return "That part of the Workshop is still locked."
+        if self.world["phase"] == "night":
+            return "You cannot do that in this part of the day."
+        if self.letter["status"] != "accepted":
+            return "That step is already complete or unavailable."
+        if score["empty"]:
+            return "Fill all five sockets before weaving."
+        if missing:
+            return "You do not have enough of those ingredients."
+        if not self.world["ap"]:
+            return "You do not have enough action points."
+        if not self.legal_stability(score):
+            return "This dream needs at least 20 stability."
+        return None
+
+    def legal_stability(self, score: dict[str, Any]) -> bool:
+        return bool(score["stable"] or (self.letter and self.letter["tier"] == "X"))
+
+    def alternatives(self, ids: list[str], counts: Counter[str]) -> list[dict[str, Any]]:
+        # A different jar needs a spare copy even if other shortages remain.
+        spare = sorted(
+            item
+            for item, qty in self.stock.items()
+            if qty > counts[item] and item in self.catalog["ingredients"]
+        )
+        best = []
+        for index, current in enumerate(ids):
+            options = []
+            for item in spare:
+                if item == current:
+                    continue
+                candidate = self.score([*ids[:index], item, *ids[index + 1 :]])
+                rank = (not self.legal_stability(candidate), -(candidate["match"] or 0), item)
+                options.append(
+                    (
+                        rank,
+                        {
+                            "slot": index + 1,
+                            "item": item,
+                            **{k: candidate[k] for k in ("traits", "stable", "match", "payout")},
+                        },
+                    )
+                )
+            if options:
+                best.append(min(options, key=lambda option: option[0])[1])
+        return best
+
+    def compare(self, ids: list[str]) -> Result:
+        score = self.score(ids)
+        counts = Counter(item for item in ids if item != "-")
+        missing = [
+            {"item": item, "deficit": qty - self.stock.get(item, 0)}
+            for item, qty in counts.items()
+            if qty > self.stock.get(item, 0)
+        ]
+        reason = self.reason(score, missing)
+        return {
+            "revision": self.world["revision"],
+            **score,
+            "missing": missing,
+            "alternatives": self.alternatives(ids, counts),
+            "reason": reason,
+            "canWeave": reason is None,
+        }
+
+
+@trick.handler("preview")
+def preview() -> Result:
+    order = trick.param("order")
+    slots = trick.param("slots")
+    with trick.db() as conn:
+        world, catalog, letters = current_letters(conn)
+        letter = find_letter(letters, order) if order else None
+        ids = slots.split(",")
+        if len(ids) != LOOM_SOCKETS or not set(ids) <= catalog["ingredients"].keys() | {"-"}:
+            raise Fail("Choose five valid slots, using a blank for an empty one.")
+        stock = dict(conn.execute("SELECT item, quantity FROM stock WHERE run=?", (world["id"],)))
+        known = {
+            row[0] for row in conn.execute("SELECT id FROM discoveries WHERE run=?", (world["id"],))
+        }
+        return Loom(world, catalog, letter, stock, known).compare(ids)
 
 
 # pana:handlers (npm run trick:add inserts new handlers above this line)

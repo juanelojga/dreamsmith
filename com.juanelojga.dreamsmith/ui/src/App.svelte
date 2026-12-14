@@ -108,6 +108,7 @@
   async function show(place: Place) {
     opened = place.opened;
     destination = place;
+    const loom = browsing?.scene === 'loom' ? room.openLoom(browsing.order) : room.closeLoom();
     const loading =
       browsing && room.supplies?.revision === save?.revision
         ? undefined
@@ -119,7 +120,7 @@
     const order = reading && save?.letters.some((l) => l.id === place.order) ? place.order! : null;
     const readingLetter = room.inspect(order);
     if (place.selection === null && opened === summary?.run) dismissed = chapter;
-    await Promise.all([room.readBook(place.selection), readingLetter, loading]);
+    await Promise.all([room.readBook(place.selection), readingLetter, loading, loom]);
     await tick();
     if (
       room.selection !== place.selection ||
@@ -159,7 +160,8 @@
     history.replaceState(
       {
         selection: room.selection,
-        supplies: browsing,
+        supplies:
+          browsing?.scene === 'loom' ? { scene: 'loom', order: room.loom?.order } : browsing,
         order: reading ? room.order : undefined,
         opened,
         focus: document.activeElement?.id,
@@ -207,7 +209,13 @@
   {:else if browsing && save && summary}
     <Supplies {room} {summary} {draft} place={browsing} {browse} leave={() => navigate(null)} />
   {:else if reading && save}
-    <Correspondence {room} {save} {mail} leave={() => navigate(null)} />
+    <Correspondence
+      openLoom={(order) => browse({ scene: 'loom', order })}
+      {room}
+      {save}
+      {mail}
+      leave={() => navigate(null)}
+    />
   {:else}
     <div class="panes" class:opening={!save}>
       <div class="title-page">

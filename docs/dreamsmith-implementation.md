@@ -278,6 +278,8 @@ These proposals fill gaps between the storage model and the public replies. Revi
 
 For Q05, return the first applicable A12 business error as the exact text of `reason`, with null when weaving is legal. Keep the match for complete short-stock previews. Return each missing item once with its deficit. For example, a draft with three MOO and one owned MOO reports a deficit of two. A free preview never changes the count.
 
+Keep one local draft per Workshop across practice and letter comparisons. Undo restores the previous five sockets, including after a swap or restoring Orion’s suggestion. A stocked alternative needs a spare copy after counting the other four sockets, even when another ingredient is short. Rank by legal stability, then match when available, then ascending ingredient ID. Return one-based socket numbers and signed layer bonuses in hundredths.
+
 For Q06, include the ordered Slots and recorded dream IDs for each recipe. When a visitor is selected, compare recipes through Q05 on demand. Cache by run, revision, Commission and Slots. A changed selection cancels pending comparisons. In Best match order break ties by earliest dream ID.
 
 ### M3. Separate town news from story invitations

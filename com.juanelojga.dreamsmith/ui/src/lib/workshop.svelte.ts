@@ -1,5 +1,28 @@
-import { HandlerError, type Api, type Draft, type WorkshopReply } from './api';
+import { HandlerError, type Api, type Draft, type EventResult, type WorkshopReply } from './api';
 import type { Result } from './sdk';
+
+interface ReviewedFields {
+  request_id: string;
+  revision: number;
+  slots?: string;
+}
+
+interface Intent extends ReviewedFields {
+  event: string;
+  retried: boolean;
+  send: () => Promise<EventResult>;
+}
+
+function validResult(result: EventResult) {
+  return result?.ok === true && Number.isInteger(result.revision) && !!result.request_id;
+}
+
+const STALE = 'The Workshop changed. Review it and try again.';
+
+type Recovery =
+  | { phase: 'uncertain' | 'failed'; slots?: string; message: string }
+  | { phase: 'sending' | 'checking'; slots?: string }
+  | { phase: 'confirmed'; event: string; recovered: boolean; result: EventResult };
 
 interface View {
   workshop: WorkshopReply;
@@ -13,9 +36,116 @@ export class Workshop {
   loading = $state(false);
   private pending: Promise<void> | null = null;
   private again = false;
-  private revision = 0;
+  private revision = $state(0);
+  private intent = $state.raw<Intent | null>(null);
+  recovery = $state.raw<Recovery | null>(null);
 
   constructor(private api: Api) {}
+
+  get spendingFrozen() {
+    return (
+      !!this.intent || !!this.error || !this.view || this.view.workshop.revision < this.revision
+    );
+  }
+
+  // Capture the reviewed scalar Event fields once. Only the typed API method may send them.
+  async submit<T extends ReviewedFields>(
+    event: string,
+    fields: T,
+    send: (fields: T) => Promise<EventResult>,
+  ) {
+    if (this.spendingFrozen) return;
+    const payload = Object.freeze({ ...fields });
+    const { request_id, revision, slots } = payload;
+    const intent = {
+      event,
+      retried: false,
+      request_id,
+      revision,
+      slots,
+      send: () => send(payload),
+    };
+    this.intent = intent;
+    await this.attempt(intent);
+  }
+
+  private async attempt(intent: Intent): Promise<void> {
+    this.recovery = { phase: 'sending', slots: intent.slots };
+    let result: EventResult;
+    try {
+      result = await intent.send();
+    } catch (error) {
+      if (error instanceof HandlerError) return this.fail(intent, error.message);
+      return this.lostReply(intent);
+    }
+    if (!validResult(result) || result.request_id !== intent.request_id)
+      return this.lostReply(intent);
+    await this.confirm(intent, result, intent.retried);
+  }
+
+  private lostReply(intent: Intent) {
+    if (this.intent !== intent) return;
+    if (!intent.retried) return this.checkReceipt(intent);
+    this.uncertain(intent);
+  }
+
+  private uncertain(
+    intent: Intent,
+    message = 'Spending is paused until we can confirm your save.',
+  ) {
+    this.recovery = { phase: 'uncertain', slots: intent.slots, message };
+  }
+
+  async checkAgain() {
+    if (this.intent && this.recovery?.phase === 'uncertain') await this.checkReceipt(this.intent);
+  }
+
+  private async fail(intent: Intent, message: string) {
+    this.recovery = { phase: 'failed', slots: intent.slots, message };
+    await this.refresh();
+    this.intent = null;
+  }
+
+  private async checkReceipt(intent: Intent) {
+    this.recovery = { phase: 'checking', slots: intent.slots };
+    let receipt;
+    try {
+      receipt = await this.api.receipt({ request_id: intent.request_id });
+    } catch (error) {
+      if (error instanceof HandlerError) {
+        if (error.message === 'Something went wrong. Try again.')
+          return this.uncertain(intent, error.message);
+        return this.fail(intent, error.message);
+      }
+      return this.uncertain(intent);
+    }
+    if (this.intent !== intent) return;
+    if (
+      !receipt?.ok ||
+      !Number.isInteger(receipt.revision) ||
+      typeof receipt.found !== 'boolean' ||
+      (receipt.found && !validResult(receipt.result))
+    )
+      return this.uncertain(intent);
+    this.revision = Math.max(this.revision, receipt.revision);
+    if (receipt.found) {
+      if (receipt.event !== intent.event || receipt.result.request_id !== intent.request_id)
+        return this.fail(intent, 'This request was already used for a different action.');
+      return this.confirm(intent, receipt.result, true);
+    }
+    if (receipt.revision !== intent.revision || this.revision !== intent.revision)
+      return this.fail(intent, STALE);
+    if (intent.retried)
+      return this.fail(intent, 'No receipt found. Review your selections and try again.');
+    intent.retried = true;
+    await this.attempt(intent);
+  }
+
+  private async confirm(intent: Intent, result: EventResult, recovered: boolean) {
+    this.recovery = { phase: 'confirmed', event: intent.event, result, recovered };
+    await this.afterEvent(result);
+    this.intent = null;
+  }
 
   afterEvent(result: Result & { revision: number }) {
     if (result.ok) {
@@ -96,6 +226,7 @@ export class Workshop {
     document.addEventListener('visibilitychange', visibility);
     visibility();
     return () => {
+      this.intent = null;
       this.again = false;
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', visibility);

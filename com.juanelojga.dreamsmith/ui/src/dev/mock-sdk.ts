@@ -3,18 +3,26 @@
 //
 // In the browser console:
 //   localStorage.mockMode = 'empty' | 'error' | 'slow' | 'unreadable' | ''   then reload
-import type { WorkshopReply } from '../lib/api';
+import type { EventResult, WorkshopReply } from '../lib/api';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 
 interface Db {
   count: number;
   workshop?: WorkshopReply;
+  receipts?: Record<string, { event: string; result: EventResult & Record<string, unknown> }>;
 }
 
 const KEY = 'mock-com.juanelojga.dreamsmith';
 const seed = (): Db => ({ count: 0 });
 
-type Handler = (db: Db, input: Record<string, unknown>) => unknown;
+type Role = 'owner' | 'guest';
+type Handler = (db: Db, input: Record<string, unknown>, role: Role) => unknown;
+const acknowledgement = new Map([
+  ['story_settings', ['enabled']],
+  ['story_choice', ['applied']],
+  ['offer_story', ['storyId', 'order']],
+  ['quest', ['storyId', 'questState']],
+]);
 
 // Mirror manifest.json: one function per query and event.
 const handlers: { query: Record<string, Handler>; event: Record<string, Handler> } = {
@@ -42,6 +50,28 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         bookCount: 0,
         nextStep: 'Start a new Workshop.',
       } satisfies WorkshopReply),
+    receipt: (db, { request_id }, role) => {
+      if (typeof request_id !== 'string') return { ok: false, error: 'Missing request_id.' };
+      if (!request_id.trim()) return { ok: false, error: 'A request ID is required.' };
+      const revision = db.workshop?.revision ?? 0;
+      if (!db.receipts || !Object.hasOwn(db.receipts, request_id))
+        return { ok: true, revision, found: false, event: null, result: null };
+      const { event, result } = db.receipts[request_id];
+      const fields = acknowledgement.get(event);
+      if ((fields || event === 'pause_town' || event === 'invite_story') && role !== 'owner')
+        return { ok: false, error: 'Only the Workshop owner can use this feature.' };
+      const reply = fields
+        ? {
+            ok: true,
+            request_id,
+            revision: result.revision,
+            ...Object.fromEntries(
+              fields.filter((key) => key in result).map((key) => [key, result[key]]),
+            ),
+          }
+        : result;
+      return { ok: true, revision, found: true, event, result: reply };
+    },
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },
   event: {
@@ -53,7 +83,7 @@ const read = (): Db => JSON.parse(localStorage.getItem(KEY) || 'null') || seed()
 const write = (db: Db) => localStorage.setItem(KEY, JSON.stringify(db));
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export function Trick({ id }: { id: string }): TrickSdk {
+export function Trick({ id, role = 'owner' }: { id: string; role?: Role }): TrickSdk {
   async function run(kind: 'query' | 'event', name: string, input: Record<string, unknown>) {
     const mode = localStorage.getItem('mockMode') || '';
     await wait(mode === 'slow' ? 3000 : 150);
@@ -63,7 +93,7 @@ export function Trick({ id }: { id: string }): TrickSdk {
     const fn = handlers[kind][name];
     if (!fn) throw new Error('Request failed: 404');
     const db = mode === 'empty' ? seed() : read();
-    const out = fn(db, input);
+    const out = fn(db, input, role);
     if (kind === 'event' && mode !== 'empty') write(db);
     return structuredClone(out);
   }

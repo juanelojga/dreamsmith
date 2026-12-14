@@ -1,3 +1,4 @@
+import weave from '../../../tests/weave.json';
 import { Trick } from '../dev/mock-sdk';
 import opening from '../../../tests/opening.json';
 import resume from '../../../tests/resume.json';
@@ -51,5 +52,63 @@ describe('Workshop queries through the Mock SDK', () => {
     expect(await api.workshop()).toEqual(resume);
     localStorage.setItem('mockMode', 'unreadable');
     await expect(api.workshop()).rejects.toThrow('Something went wrong. Try again.');
+  });
+});
+
+describe('Receipt lookup through the Mock SDK', () => {
+  const id = 'com.juanelojga.dreamsmith';
+  afterEach(() => localStorage.clear());
+
+  it('checks raw IDs before play and returns the original weave at the current revision', async () => {
+    const sdk = Trick({ id });
+    const api = createApi(sdk);
+    expect(await sdk.query('receipt')).toEqual({ ok: false, error: 'Missing request_id.' });
+    await expect(api.receipt({ request_id: '  ' })).rejects.toThrow('A request ID is required.');
+    await expect(api.receipt({ request_id: 'toString' })).resolves.toEqual({
+      ok: true,
+      revision: 0,
+      found: false,
+      event: null,
+      result: null,
+    });
+    localStorage.setItem(
+      'mock-' + id,
+      JSON.stringify({
+        count: 1,
+        workshop: resume,
+        receipts: { 'Weave-7': { event: 'weave', result: weave } },
+      }),
+    );
+    await expect(api.receipt({ request_id: 'Weave-7' })).resolves.toEqual({
+      ok: true,
+      revision: 19,
+      found: true,
+      event: 'weave',
+      result: weave,
+    });
+    expect(await api.workshop()).toEqual(resume);
+  });
+
+  it('restricts owner receipts and strips private input from acknowledgements', async () => {
+    const guest = createApi(Trick({ id, role: 'guest' }));
+    const owner = createApi(Trick({ id }));
+    const ack = { ok: true, request_id: 'taste', revision: 14, applied: true };
+    localStorage.setItem(
+      'mock-' + id,
+      JSON.stringify({
+        count: 1,
+        workshop: resume,
+        receipts: {
+          taste: { event: 'story_choice', result: { ...ack, value: 'private' } },
+          pause: { event: 'pause_town', result: { paused: true } },
+          invite: { event: 'invite_story', result: { reserved: true } },
+        },
+      }),
+    );
+    for (const request_id of ['taste', 'pause', 'invite'])
+      await expect(guest.receipt({ request_id })).rejects.toThrow(
+        'Only the Workshop owner can use this feature.',
+      );
+    expect((await owner.receipt({ request_id: 'taste' })).result).toEqual(ack);
   });
 });

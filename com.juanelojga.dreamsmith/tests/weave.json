@@ -1,0 +1,54 @@
+{
+  "ok": true,
+  "request_id": "Weave-7",
+  "revision": 4,
+  "summary": {
+    "run": 1,
+    "status": "active",
+    "day": 1,
+    "cycle": 1,
+    "phase": "afternoon",
+    "gold": 120,
+    "ap": 5,
+    "repaired": true
+  },
+  "changes": {
+    "gold": 0,
+    "ap": -1,
+    "stock": [
+      { "item": "MEL", "quantity": -1 },
+      { "item": "MOO", "quantity": -1 },
+      { "item": "LAU", "quantity": -1 },
+      { "item": "OCE", "quantity": -1 },
+      { "item": "PEA", "quantity": -1 }
+    ],
+    "discoveries": [],
+    "trust": 0
+  },
+  "dream": {
+    "id": 7,
+    "order": "1ORI",
+    "recipe": 1,
+    "slots": "MEL,MOO,LAU,OCE,PEA",
+    "day": 1,
+    "traits": [99, 45, 52, 35, 27, 10, 100],
+    "match": 92
+  },
+  "recipe": 1,
+  "letter": {
+    "id": "1ORI",
+    "visitor": "ORI",
+    "request": "A peaceful voyage among stars",
+    "tier": "R",
+    "fee": 70,
+    "dueDay": 1,
+    "status": "crafted",
+    "late": false,
+    "clue": "Let the sky hold still.",
+    "trust": 0,
+    "dream": 7,
+    "payout": null,
+    "reply": null
+  },
+  "reactions": []
+}

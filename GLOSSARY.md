@@ -12,6 +12,8 @@ Use these terms when discussing [Dreamsmith](docs/dreamsmith.md) and its Pana in
 
 **Commission** is a customer's request for a dream.
 
+**Receipt** is the record of a successful **Event**. It confirms the original outcome even after the **Workshop** changes.
+
 ### The platform
 
 **Pana**:

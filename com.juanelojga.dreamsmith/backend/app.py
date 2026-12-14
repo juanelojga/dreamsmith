@@ -451,6 +451,42 @@ def workshop() -> Result:
         }
 
 
+ACK_FIELDS = {
+    "story_settings": ("enabled",),
+    "story_choice": ("applied",),
+    "offer_story": ("storyId", "order"),
+    "quest": ("storyId", "questState"),
+}
+OWNER_RECEIPTS = {*ACK_FIELDS, "pause_town", "invite_story"}
+
+
+@trick.handler("receipt")
+def receipt() -> Result:
+    request_id = trick.param("request_id")
+    if not request_id.strip():
+        raise Fail("A request ID is required.")
+    with trick.db() as conn:
+        revision = conn.execute("SELECT revision FROM profile WHERE id = 1").fetchone()[0]
+        row = conn.execute(
+            "SELECT event, result, revision FROM receipts WHERE request_id = ?", (request_id,)
+        ).fetchone()
+    if row is None:
+        return {"revision": revision, "found": False, "event": None, "result": None}
+
+    event = row["event"]
+    if event in OWNER_RECEIPTS and trick.env.get("TRICK_CALLER_ROLE") != "owner":
+        raise Fail("Only the Workshop owner can use this feature.")
+    result = json.loads(row["result"])
+    if event in ACK_FIELDS:
+        result = {
+            "ok": True,
+            "request_id": request_id,
+            "revision": row["revision"],
+            **{key: result[key] for key in ACK_FIELDS[event] if key in result},
+        }
+    return {"revision": revision, "found": True, "event": event, "result": result}
+
+
 # pana:handlers (npm run trick:add inserts new handlers above this line)
 
 

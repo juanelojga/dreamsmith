@@ -36,7 +36,7 @@
   {#if draft.selection}<p>{selection(draft.selection)}</p>{/if}
   {#if draft.slots}
     <p>{draft.slots.split(',').map(ingredient).join(' · ')}</p>
-    <p role="status" class="spoken">{quantities(draft.slots)}</p>
+    <p role="status" class="pana-visually-hidden">{quantities(draft.slots)}</p>
   {/if}
   {#if draft.tree && tree}
     <article>
@@ -69,14 +69,3 @@
   </article>
 {/each}
 <p>Saved progress is read-only in this version.</p>
-
-<style>
-  .spoken {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-    overflow: hidden;
-    white-space: nowrap;
-  }
-</style>

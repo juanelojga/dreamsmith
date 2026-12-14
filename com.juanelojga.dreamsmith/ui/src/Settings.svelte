@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import SettingsError from './SettingsError.svelte';
   import Controls from './Controls.svelte';
   import Icon from './lib/Icon.svelte';
   import { pana } from './lib/design';
@@ -14,6 +15,7 @@
   }: { room: Workshop; still: boolean; systemMotion: boolean; onsaved: () => void } = $props();
   let sheet: HTMLDialogElement;
   let resizing = false;
+  let dismissedWhileSaving = false;
   let draft = $derived(room.settingsDraft);
   let caption = $state('');
   const channels = ['music', 'effects'] as const;
@@ -30,9 +32,17 @@
     return () => compact.removeEventListener('change', resize);
   });
 
+  async function review(keepEdits: boolean) {
+    room.beginSettings(keepEdits);
+    await tick();
+    sheet.querySelector<HTMLElement>('[role="slider"]')?.focus();
+  }
+
   async function done() {
     if (await room.saveSettings()) {
       onsaved();
+      dismissedWhileSaving = false;
+      if (!sheet.open) room.settingsDraft = null;
       window.PanaSheet.close(sheet);
     }
   }
@@ -47,8 +57,12 @@
     data-height="hug"
     data-purpose="form"
     style="--pana-dialog-width: 520px"
+    oncancel={() => {
+      dismissedWhileSaving = room.savingSettings;
+    }}
     onclose={() => {
-      if (!resizing) room.settingsDraft = null;
+      if (!resizing && !dismissedWhileSaving && !room.savingSettings) room.settingsDraft = null;
+      dismissedWhileSaving = false;
       resizing = false;
       caption = '';
     }}
@@ -155,20 +169,14 @@
                 <Controls bind:keys={draft.keys} />
               </div>
               {#if !room.savingSettings && (room.settingsError || room.settingsChanged)}
-                <div class="pana-banner-frame" role="alert">
-                  <div class="pana-banner pana-banner--error">
-                    <div class="pana-banner__content">
-                      <div class="pana-banner__title">
-                        {room.settingsError || 'The Workshop changed. Review it and try again.'}
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                <SettingsError
+                  message={room.settingsError || 'The Workshop changed. Review it and try again.'}
+                />
                 <div class="sample">
                   <button
                     class="pana-button pana-button--secondary"
                     type="button"
-                    onclick={() => room.beginSettings()}
+                    onclick={() => review(false)}
                   >
                     Load saved
                   </button>
@@ -176,7 +184,7 @@
                     <button
                       class="pana-button pana-button--secondary"
                       type="button"
-                      onclick={() => room.beginSettings(true)}
+                      onclick={() => review(true)}
                     >
                       Review edits
                     </button>
@@ -187,7 +195,9 @@
                 <button
                   class="pana-button pana-button--primary"
                   type="button"
-                  disabled={room.savingSettings || room.settingsChanged}
+                  aria-busy={room.savingSettings}
+                  aria-disabled={room.savingSettings || room.settingsChanged}
+                  disabled={room.settingsChanged && !room.savingSettings}
                   onclick={done}
                 >
                   {room.savingSettings ? 'Saving…' : room.settingsError ? 'Try again' : 'Done'}

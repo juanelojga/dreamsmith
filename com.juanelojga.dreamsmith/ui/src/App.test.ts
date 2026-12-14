@@ -141,7 +141,7 @@ it('keeps both bindings on conflict and ignores shortcuts during editing and mod
   save(resume, 1);
   open();
   await fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
-  await fireEvent.click(screen.getByRole('button', { name: 'Controls' }));
+  await fireEvent.click(screen.getByText('Controls'));
   const loom = screen.getByRole<HTMLInputElement>('textbox', { name: 'Loom' });
   const vault = screen.getByRole<HTMLInputElement>('textbox', { name: 'Vault' });
   loom.focus();
@@ -189,4 +189,31 @@ it('announces the ingredient names and quantities in the saved Loom', async () =
   open();
   await fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
   expect(screen.getByText(/Forgotten Melody × 2.*Moonlight Fragment × 1/)).toBeTruthy();
+});
+
+it('keeps edits and the error after dismissing a pending save', async () => {
+  open();
+  const settings = await screen.findByRole('button', { name: 'Settings' });
+  await fireEvent.click(settings);
+  await fireEvent.click(screen.getByRole('radio', { name: '125%' }));
+  localStorage.setItem('mockMode', 'error');
+  await fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+  const sheet = screen.getByRole<HTMLDialogElement>('dialog');
+  sheet.close();
+  await screen.findByText('Refresh failed');
+  localStorage.removeItem('mockMode');
+  await fireEvent.click(settings);
+  expect(screen.getByRole('radio', { name: '125%', checked: true })).toBeTruthy();
+  expect(screen.getByText(/Could not confirm/)).toBeTruthy();
+});
+
+it('returns focus to the editor after reviewing changes from chat', async () => {
+  open();
+  await fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+  save({ ...opening, revision: 1 }, 0);
+  changed();
+  const review = await screen.findByRole('button', { name: 'Review edits' });
+  review.focus();
+  await fireEvent.click(review);
+  expect(document.activeElement).toBe(screen.getByRole('slider', { name: 'Music' }));
 });

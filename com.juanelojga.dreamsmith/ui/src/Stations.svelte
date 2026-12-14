@@ -110,7 +110,7 @@
   :is(h2, li):not(:hover, :focus) .optional {
     visibility: hidden;
   }
-  :is(h2, li):focus {
+  h2:focus {
     outline: var(--pana-focus-ring-width) solid currentColor;
   }
 </style>

@@ -53,19 +53,27 @@ export class Workshop {
     this.savingSettings = true;
     this.settingsError = '';
     try {
-      const pending = this.pendingPreferences;
+      let pending = this.pendingPreferences;
       const draft = this.settingsDraft;
       if (
         !pending ||
-        (Object.keys(draft) as (keyof Settings)[]).some((key) => draft[key] !== pending[key])
+        (Object.keys(draft) as (keyof Settings)[]).some((key) => draft[key] !== pending?.[key])
       ) {
-        this.pendingPreferences = {
+        pending = {
           ...draft,
           request_id: crypto.randomUUID(),
           revision: this.settingsBase.revision,
         };
       }
-      const result = await this.api.preferences(this.pendingPreferences!);
+      this.pendingPreferences = pending;
+      const result = await this.api.preferences(pending);
+      // A16 only changes the profile. Keep the confirmed settings even if refresh fails.
+      if (this.view && this.view.workshop.revision < result.revision) {
+        this.view = {
+          ...this.view,
+          workshop: { ...this.view.workshop, revision: result.revision, settings: result.settings },
+        };
+      }
       this.pendingPreferences = null;
       await this.afterEvent(result);
       return true;

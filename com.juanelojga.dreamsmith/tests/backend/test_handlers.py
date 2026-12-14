@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from saves import OPENING, PREFERENCES, QUIET, RESUME, saved_workshop
+from saves import OPENING, PREFERENCES, QUIET, RESUME, interrupt_receipt, saved_workshop
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN = ROOT / "scripts" / "run.sh"
@@ -151,17 +151,12 @@ class Handlers(unittest.TestCase):
         )
 
     def test_preferences_receipt_failure_rolls_back(self) -> None:
-        with sqlite3.connect(self.data / "data.db") as conn:
-            conn.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON receipts
-                BEGIN SELECT RAISE(ABORT, 'Simulated failure'); END""")
-        self.assertEqual(
-            self.run_handler("EVENT", "preferences", **PREFERENCES),
-            {"ok": False, "error": "Something went wrong. Try again."},
-        )
+        with interrupt_receipt(self.data):
+            self.assertEqual(
+                self.run_handler("EVENT", "preferences", **PREFERENCES),
+                {"ok": False, "error": "Something went wrong. Try again."},
+            )
         self.assertEqual(self.run_handler("QUERY", "workshop"), OPENING)
-        with conn:
-            conn.execute("DROP TRIGGER interrupt")
-        conn.close()
         self.assertEqual(self.run_handler("EVENT", "preferences", **PREFERENCES), QUIET)
 
     # pana:tests (npm run trick:add inserts handler tests above this line)

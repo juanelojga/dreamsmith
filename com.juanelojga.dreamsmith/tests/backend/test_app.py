@@ -9,7 +9,7 @@ from pathlib import Path
 
 from app import trick
 from pana_trick import Trick
-from saves import OPENING, PREFERENCES, QUIET, RESUME, saved_workshop
+from saves import OPENING, PREFERENCES, QUIET, RESUME, interrupt_receipt, saved_workshop
 
 
 class WorkshopTest(unittest.TestCase):
@@ -156,22 +156,17 @@ class WorkshopTest(unittest.TestCase):
             trick.call("overview", app_support=data)
             saved_workshop(Path(data))
             request = {**PREFERENCES, "revision": 19}
-            with sqlite3.connect(Path(data) / "data.db") as conn:
-                conn.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON receipts
-                    BEGIN SELECT RAISE(ABORT, 'Simulated failure'); END""")
-            with redirect_stderr(StringIO()):
+            with interrupt_receipt(Path(data)), redirect_stderr(StringIO()):
                 self.assertEqual(
                     trick.call("preferences", app_support=data, payload=request),
                     {"ok": False, "error": "Something went wrong. Try again."},
                 )
             self.assertEqual(trick.call("workshop", app_support=data), RESUME)
             self.assertEqual(trick.call("overview", app_support=data), {"ok": True, "count": 1})
-            with conn:
-                conn.execute("DROP TRIGGER interrupt")
             result = {**QUIET, "revision": 20, "summary": RESUME["summary"]}
             self.assertEqual(trick.call("preferences", app_support=data, payload=request), result)
             # Simulate a new Workshop pointer until the new_game Event exists.
-            with conn:
+            with sqlite3.connect(Path(data) / "data.db") as conn:
                 conn.executescript("""
                     UPDATE worlds SET status='replaced' WHERE id=2;
                     INSERT INTO worlds VALUES (3,'1',3,'active',1,1,'morning',120,6,0,0);

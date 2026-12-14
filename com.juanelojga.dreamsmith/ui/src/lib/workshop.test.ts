@@ -24,6 +24,7 @@ function session() {
 }
 
 afterEach(() => {
+  localStorage.clear();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -107,7 +108,6 @@ it('keeps edits after a chat change and saves once after review', async () => {
   expect(await saving).toBe(true);
   expect(room.view?.workshop.revision).toBe(2);
   expect(room.view?.workshop.settings).toEqual({ ...saved.settings, music: 25, effects: 17 });
-  localStorage.clear();
 });
 
 it('retains an unconfirmed intent and edited values during transport failure', async () => {
@@ -126,5 +126,16 @@ it('retains an unconfirmed intent and edited values during transport failure', a
   expect(await room.saveSettings()).toBe(true);
   expect(room.pendingPreferences).toBeNull();
   expect(room.view?.workshop.settings.labels).toBe(false);
-  localStorage.clear();
+});
+
+it('applies confirmed settings when the follow-up Workshop read fails', async () => {
+  const room = new Workshop(createApi(Trick({ id: 'com.juanelojga.dreamsmith' })));
+  await room.refresh();
+  room.beginSettings();
+  room.settingsDraft!.keys = 'ZLGV';
+  localStorage.setItem('mockMode', 'unreadable');
+  expect(await room.saveSettings()).toBe(true);
+  expect(room.view?.workshop.settings.keys).toBe('ZLGV');
+  expect(room.view?.workshop.revision).toBe(1);
+  expect(room.error).toBe('Something went wrong. Try again.');
 });

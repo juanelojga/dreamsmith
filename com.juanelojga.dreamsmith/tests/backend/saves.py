@@ -2,6 +2,8 @@
 
 import json
 import sqlite3
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 OPENING = json.loads((Path(__file__).parents[1] / "opening.json").read_text())
@@ -35,3 +37,14 @@ def saved_workshop(data: Path, version: str = "1") -> None:
             INSERT INTO drafts VALUES (2,'17','MOO','1ORI','MEL,MOO,LAU,-,-','');
         """)
     conn.close()
+
+
+@contextmanager
+def interrupt_receipt(data: Path) -> Iterator[None]:
+    with closing(sqlite3.connect(data / "data.db")) as conn:
+        conn.execute("""CREATE TRIGGER interrupt BEFORE INSERT ON receipts
+            BEGIN SELECT RAISE(ABORT, 'Simulated failure'); END""")
+        try:
+            yield
+        finally:
+            conn.execute("DROP TRIGGER interrupt")

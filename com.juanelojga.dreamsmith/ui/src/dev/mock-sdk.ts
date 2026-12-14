@@ -3,12 +3,20 @@
 //
 // In the browser console:
 //   localStorage.mockMode = 'empty' | 'error' | 'slow' | 'unreadable' | ''   then reload
-import type { EventResult, Preferences, PreferencesReply, WorkshopReply } from '../lib/api';
+import { heading, publicPage, readable } from './book';
+import type {
+  BookPage,
+  EventResult,
+  Preferences,
+  PreferencesReply,
+  WorkshopReply,
+} from '../lib/api';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 
 interface Db {
   count: number;
   workshop?: WorkshopReply;
+  book?: BookPage[];
   receipts?: Record<
     string,
     {
@@ -150,6 +158,27 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
           }
         : result;
       return { ok: true, revision, found: true, event, result: reply };
+    },
+    book: (db, { entry }) => {
+      if (entry === undefined) return { ok: false, error: 'Missing entry.' };
+      const raw = String(entry).trim();
+      if (!/^[+-]?\d(?:_?\d)*$/.test(raw))
+        return { ok: false, error: 'entry must be a whole number.' };
+      const id = Number(raw.replaceAll('_', ''));
+      const revision = db.workshop?.revision ?? 0;
+      const pages = db.book ?? [];
+      if (id === 0) {
+        const entries = pages.map(heading).sort((a, b) => b.id - a.id);
+        return { ok: true, revision, entries, entry: null };
+      }
+      const page = pages.find((page) => page.id === id && id > 0);
+      if (!page) return { ok: false, error: 'That celebration is not in the Book of Years.' };
+      try {
+        if (readable(page)) return { ok: true, revision, entries: [], entry: publicPage(page) };
+      } catch {
+        // Incomplete records have the same retryable result as unsupported data.
+      }
+      return { ok: false, error: 'Something went wrong. Try again.' };
     },
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },

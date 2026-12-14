@@ -110,3 +110,7 @@ p {
   animation: none !important;
   transition: none !important;
 }
+
+.book-link {
+  margin-top: var(--pana-space-4);
+}

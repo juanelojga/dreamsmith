@@ -17,6 +17,7 @@ export default defineConfig({
         'radiolist',
         'dialog',
         'bottomsheet',
+        'card',
         'banner',
         'list',
         'badge',

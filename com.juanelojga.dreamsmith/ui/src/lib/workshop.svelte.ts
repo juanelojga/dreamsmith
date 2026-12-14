@@ -325,7 +325,10 @@ export class Workshop {
       this.terms = result;
       this.letterError = '';
     } catch (error) {
-      if (request === this.letterRequest) this.letterError = readError(error);
+      if (request === this.letterRequest) {
+        if (this.terms?.revision !== current.revision) this.terms = null;
+        this.letterError = readError(error);
+      }
     } finally {
       if (request === this.letterRequest) this.letterLoading = false;
     }

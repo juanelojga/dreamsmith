@@ -180,6 +180,9 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
   }
+  :global(.pana-banner-frame) + .desk {
+    margin-top: var(--pana-space-4);
+  }
   .desk {
     display: grid;
     gap: var(--pana-space-4);
@@ -203,6 +206,11 @@
   }
   #commission > .actions {
     margin-top: var(--pana-space-3);
+  }
+  @container (max-width: 175px) {
+    h1 {
+      font-size: var(--pana-font-size-heading);
+    }
   }
   .reading .inbox {
     display: none;

@@ -417,6 +417,53 @@ class Handlers(unittest.TestCase):
             {"ok": True, "revision": 4, "found": True, "event": "decide", "result": ACCEPTED},
         )
 
+    def test_decline_without_a_clue_can_be_recovered_after_the_offer_closes(self) -> None:
+        self.run_handler("EVENT", "new_game", **START)
+        self.run_handler("EVENT", "repair_loom", **MEND)
+        with sqlite3.connect(self.data / "data.db") as conn:
+            conn.executescript("""
+                UPDATE worlds SET day=2;
+                UPDATE commissions SET status='resolved';
+                UPDATE visitors SET trust=15 WHERE visitor='ELA';
+                INSERT INTO commissions(run,id,visitor,due_day,status,late)
+                  VALUES (1,'2ELA','ELA',2,'available',0);
+            """)
+        conn.close()
+        before = self.run_handler("QUERY", "workshop")
+        fields = {**ACCEPT, "order": "2ELA", "choice": "decline", "request_id": "decline-elara"}
+        expected = {
+            **ACCEPTED,
+            "request_id": "decline-elara",
+            "summary": {**MENDED["summary"], "day": 2},
+            "letter": {
+                **MENDED["letter"],
+                "id": "2ELA",
+                "visitor": "ELA",
+                "tier": "P",
+                "fee": 100,
+                "request": "A color never painted",
+                "dueDay": 2,
+                "status": "declined",
+                "trust": 15,
+            },
+            "placesLeft": 3,
+        }
+        with interrupt_receipt(self.data):
+            self.assertEqual(
+                self.run_handler("EVENT", "decide", **fields),
+                {"ok": False, "error": "Something went wrong. Try again."},
+            )
+        self.assertEqual(self.run_handler("QUERY", "workshop"), before)
+        self.assertEqual(self.run_handler("EVENT", "decide", **fields), expected)
+        self.assertEqual(
+            self.run_handler("QUERY", "commission", order="2ELA"),
+            {"ok": False, "error": "That Commission is unavailable."},
+        )
+        self.assertEqual(self.run_handler("EVENT", "decide", **fields), expected)
+        self.assertEqual(
+            self.run_handler("QUERY", "receipt", request_id="decline-elara")["result"], expected
+        )
+
     # pana:tests (npm run trick:add inserts handler tests above this line)
 
 

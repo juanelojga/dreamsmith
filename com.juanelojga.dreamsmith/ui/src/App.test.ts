@@ -706,3 +706,40 @@ it('keeps a night offer readable without decision controls', async () => {
   expect(screen.queryByRole('button', { name: /Accept|Decline/ })).toBeNull();
   expect(screen.getByRole('button', { name: 'Later' })).toBeTruthy();
 });
+
+it('never presents an old acceptance as the decision for a replacement Workshop', async () => {
+  const api = createApi(Trick({ id }));
+  await api.newGame({ request_id: 'first', revision: 0, replace: false });
+  await api.repairLoom({ request_id: 'mend', revision: 1 });
+  render(App, { api });
+  await fireEvent.click(await screen.findByRole('button', { name: /Correspondence/ }));
+  await fireEvent.click(screen.getByRole('button', { name: /Orion/ }));
+  await fireEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+  await screen.findByText('Next socket · Foundation');
+  await api.newGame({ request_id: 'second', revision: 3, replace: true });
+  await api.repairLoom({ request_id: 'mend-again', revision: 4 });
+  changed();
+  await fireEvent.click(await screen.findByRole('button', { name: /Correspondence/ }));
+  await fireEvent.click(screen.getByRole('button', { name: /Orion/ }));
+  await screen.findByRole('button', { name: 'Accept' });
+  expect(screen.queryByText(/Orion’s letter accepted/)).toBeNull();
+  expect(screen.queryByText(/Let the sky hold still/)).toBeNull();
+});
+
+it('withdraws the old offer when the accepted terms fail to refresh', async () => {
+  const api = createApi(Trick({ id }));
+  await api.newGame({ request_id: 'start', revision: 0, replace: false });
+  await api.repairLoom({ request_id: 'mend', revision: 1 });
+  render(App, { api });
+  await fireEvent.click(await screen.findByRole('button', { name: /Correspondence/ }));
+  await fireEvent.click(screen.getByRole('button', { name: /Orion/ }));
+  const accept = await screen.findByRole('button', { name: 'Accept' });
+  vi.spyOn(api, 'commission').mockRejectedValueOnce(new Error('Connection lost'));
+  await fireEvent.click(accept);
+  await screen.findByRole('alert');
+  expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
+  expect(screen.getByRole('status').textContent).toContain('Orion’s letter accepted');
+  await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await screen.findByText('Next socket · Foundation');
+  expect(screen.getByText('2 of 3 places free')).toBeTruthy();
+});

@@ -66,6 +66,17 @@
   let correspondenceRun = $state<number | null>(null);
   let reading = $derived(inside && correspondenceRun === summary?.run);
 
+  let showRecovery = $derived.by(() => {
+    const status = room.recovery;
+    if (room.pendingPreferences || !status) return false;
+    if (status.phase !== 'confirmed') return true;
+    if (status.event !== decisionEvent) return !reading;
+    return (
+      status.result.summary?.run === summary?.run &&
+      (!room.order || room.order === status.result.letter?.id)
+    );
+  });
+
   interface Place {
     order?: string | null;
     selection: BookSelection;
@@ -152,9 +163,7 @@
 </script>
 
 <div class="workshop" class:still style:zoom={(save?.settings.scale ?? 100) / 100}>
-  {#if !room.pendingPreferences && (!reading || room.recovery?.phase !== 'confirmed' || room.recovery.event === decisionEvent)}<Recovery
-      {room}
-    />{/if}
+  {#if showRecovery}<Recovery {room} />{/if}
   {#if room.error}
     <ReadError
       title={errorTitle}

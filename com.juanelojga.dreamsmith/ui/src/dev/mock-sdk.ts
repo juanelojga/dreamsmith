@@ -127,17 +127,11 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
       return reject('This request was already used for a different action.');
     return receipt.result;
   }
+  // Keep closed offers for repeat decisions. Only public reads filter them out.
   const current = db.workshop ?? workshop(db);
   if (current.revision !== revision)
     return reject('The Workshop changed. Review it and try again.');
-  const outcome =
-    'replace' in payload
-      ? startWorkshop(current, payload)
-      : 'music' in payload
-        ? savePreferences(current, payload)
-        : 'choice' in payload
-          ? decide(current, payload)
-          : repairLoom(current, payload);
+  const outcome = applyEvent(current, payload);
   if (!outcome.ok) return outcome;
   const { result, updated } = outcome;
   db.workshop = { ...current, ...updated, revision: result.revision, summary: result.summary };
@@ -146,6 +140,13 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
     [request_id]: { event, input: payload, result: { ...result } },
   };
   return result;
+}
+
+function applyEvent(current: WorkshopReply, payload: EventInput) {
+  if ('replace' in payload) return startWorkshop(current, payload);
+  if ('music' in payload) return savePreferences(current, payload);
+  if ('choice' in payload) return decide(current, payload);
+  return repairLoom(current, payload);
 }
 
 function decide(current: WorkshopReply, { request_id, order, choice }: Decision) {

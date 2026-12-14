@@ -161,6 +161,7 @@ export interface EventResult extends Result {
   request_id: string;
   revision: number;
   run?: number;
+  summary?: Summary | null;
   letter?: Letter;
   placesLeft?: number;
   settings?: Settings;

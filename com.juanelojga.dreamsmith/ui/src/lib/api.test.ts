@@ -533,4 +533,15 @@ describe('Asking a visitor through the Mock SDK', () => {
       await rejected('That step is already complete or unavailable.', '1ORI');
     }
   });
+
+  it('retains expired letters for status checks after saving preferences', async () => {
+    const workshop = structuredClone(resume);
+    workshop.letters[0].status = 'expired';
+    localStorage.setItem('mock-' + id, JSON.stringify({ count: 1, workshop }));
+    await api.preferences({ ...resume.settings, request_id: 'quiet', revision: 19 });
+    expect((await api.workshop()).letters).toEqual([]);
+    await expect(api.askClue({ ...ask, revision: 20 })).rejects.toThrow(
+      'That step is already complete or unavailable.',
+    );
+  });
 });

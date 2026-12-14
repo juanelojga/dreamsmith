@@ -408,6 +408,27 @@ class Handlers(unittest.TestCase):
             {"ok": True, "revision": 4, "found": True, "event": "ask_clue", "result": ASKED},
         )
 
+    def test_ask_clue_checks_phase_before_status_and_preserves_the_accepted_letter(self) -> None:
+        self.run_handler("EVENT", "new_game", **START)
+        self.run_handler("EVENT", "repair_loom", **MEND)
+        with sqlite3.connect(self.data / "data.db", isolation_level=None) as conn:
+            conn.execute("UPDATE worlds SET phase='night'")
+            conn.execute("UPDATE commissions SET status='crafted'")
+            self.assertEqual(
+                self.run_handler("EVENT", "ask_clue", **ASK),
+                {"ok": False, "error": "You cannot do that in this part of the day."},
+            )
+            conn.execute("UPDATE worlds SET phase='morning'")
+            self.assertEqual(
+                self.run_handler("EVENT", "ask_clue", **ASK),
+                {"ok": False, "error": "That step is already complete or unavailable."},
+            )
+            conn.execute("UPDATE commissions SET status='accepted'")
+        self.assertEqual(
+            self.run_handler("EVENT", "ask_clue", **ASK),
+            {**ASKED, "letter": {**ASKED["letter"], "status": "accepted"}},
+        )
+
     # pana:tests (npm run trick:add inserts handler tests above this line)
 
 

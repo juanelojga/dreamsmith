@@ -4,7 +4,7 @@
   import Recovery from './Recovery.svelte';
   import LetterArt from './LetterArt.svelte';
   import Icon from './lib/Icon.svelte';
-  import type { CommissionReply, WorkshopReply } from './lib/api';
+  import { askEvent, type CommissionReply, type WorkshopReply } from './lib/api';
   import type { Workshop } from './lib/workshop.svelte';
   let {
     terms,
@@ -48,6 +48,18 @@
         item.status === 'resolved',
     )?.reply,
   );
+  let clue = $state<HTMLElement>();
+  $effect(() => {
+    const outcome = room.recovery;
+    if (
+      outcome?.phase === 'confirmed' &&
+      outcome.event === askEvent &&
+      outcome.result.revision === terms.revision &&
+      outcome.result.letter?.id === letter.id &&
+      document.activeElement?.id === 'ask'
+    )
+      clue?.scrollIntoView?.({ block: 'nearest' });
+  });
 </script>
 
 <div class="pana-card">
@@ -115,7 +127,7 @@
     {/if}
     <div role="status" class:pana-visually-hidden={!letter.clue}>
       {#if letter.clue}
-        <figure class="clue" aria-label={name + '’s clue'}>
+        <figure bind:this={clue} class="clue" aria-label={name + '’s clue'}>
           <blockquote>“{letter.clue}”</blockquote>
           <figcaption>
             {name}’s clue · <strong>{critical[0]} and {critical[1].toLowerCase()}</strong>
@@ -255,6 +267,7 @@
   }
   .clue {
     margin: 0;
+    scroll-margin-block: var(--pana-space-4);
     padding: var(--pana-space-3) var(--pana-space-4);
     background: var(--pana-color-accent-muted);
     border-inline-start: 3px solid var(--pana-color-accent);
@@ -267,6 +280,14 @@
   }
   figcaption {
     font-size: var(--pana-font-size-secondary);
+  }
+  @container (max-width: 260px) {
+    .clue {
+      padding-inline: var(--pana-space-2);
+    }
+    blockquote {
+      font-size: var(--pana-font-size-large);
+    }
   }
   .request {
     font-family: var(--pana-font-family-serif);

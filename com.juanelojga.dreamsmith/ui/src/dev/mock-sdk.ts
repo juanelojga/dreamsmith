@@ -26,6 +26,8 @@ import type {
 } from '../lib/api';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 
+type EventInput = Preferences | NewGame | RepairLoom | AskClue;
+
 interface Db {
   count: number;
   workshop?: WorkshopReply;
@@ -35,7 +37,7 @@ interface Db {
     string,
     {
       event: string;
-      input?: Preferences | NewGame | RepairLoom | AskClue;
+      input?: EventInput;
       result: EventResult & Record<string, unknown>;
     }
   >;
@@ -109,8 +111,9 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
     )
       return reject(`${key} must be ${type}.`);
   }
-  const payload = Object.fromEntries(Object.keys(fields).map((key) => [key, input[key]])) as
-    Preferences | NewGame | RepairLoom | AskClue;
+  const payload = Object.fromEntries(
+    Object.keys(fields).map((key) => [key, input[key]]),
+  ) as EventInput;
   const { request_id, revision } = payload;
   if (blank.test(request_id)) return reject('A request ID is required.');
   const receipt =
@@ -124,7 +127,8 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
       return reject('This request was already used for a different action.');
     return receipt.result;
   }
-  const current = workshop(db);
+  // Queries hide closed offers. Events still need their status to distinguish E06 from E04.
+  const current = db.workshop ?? workshop(db);
   if (current.revision !== revision)
     return reject('The Workshop changed. Review it and try again.');
   const outcome =
@@ -133,7 +137,7 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
       : 'music' in payload
         ? savePreferences(current, payload)
         : 'order' in payload
-          ? askClue(db.workshop ?? current, payload)
+          ? askClue(current, payload)
           : repairLoom(current, payload);
   if (!outcome.ok) return outcome;
   const { result, updated } = outcome;

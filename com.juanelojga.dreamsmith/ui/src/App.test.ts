@@ -496,7 +496,7 @@ it('opens Orion’s seal to read a Commission without asking or accepting', asyn
   expect(screen.getByText('Stars')).toBeTruthy();
   expect(screen.getByText('Serenity').closest('tr')?.textContent).toMatch(/90.*×2/);
   expect(screen.queryByText(/Let the sky hold still/)).toBeNull();
-  expect(screen.queryByRole('button', { name: /Ask|Accept|Decline/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Accept|Decline/ })).toBeNull();
   await fireEvent.click(screen.getByRole('button', { name: 'Later' }));
   expect(await screen.findByRole('heading', { name: 'Correspondence' })).toBeTruthy();
   expect(await api.workshop()).toEqual(before);
@@ -640,4 +640,55 @@ it('returns to the letter list when a selected Commission closes elsewhere', asy
   await screen.findByText('No letters today');
   expect(history.state.order).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Correspondence' }));
+});
+
+it('highlights a free clue and priorities on the open letter, including after reload', async () => {
+  const api = createApi(Trick({ id }));
+  await api.newGame({ request_id: 'start', revision: 0, replace: false });
+  await api.repairLoom({ request_id: 'mend', revision: 1 });
+  async function read() {
+    open();
+    await fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Open Orion’s seal' }));
+    await screen.findByText('Meet Orion');
+  }
+  await read();
+  await fireEvent.click(screen.getByText('Meet Orion'));
+  const ask = screen.getByRole('button', { name: /Ask for a clue/ });
+  await fireEvent.click(ask);
+  expect(ask.getAttribute('aria-disabled')).toBe('true');
+  const clue = await screen.findByLabelText('Orion’s clue');
+  expect(clue.closest('[role=status]')).toBeTruthy();
+  expect(clue.textContent).toContain('Let the sky hold still.');
+  expect(clue.textContent).toContain('Serenity and stability');
+  expect(screen.getByText('3 of 3 places free')).toBeTruthy();
+  expect(screen.getByText('available', { selector: 'h2 span' })).toBeTruthy();
+  cleanup();
+  await read();
+  expect(screen.getByLabelText('Orion’s clue').textContent).toBe(clue.textContent);
+  await fireEvent.click(screen.getByText('Meet Orion'));
+  await fireEvent.click(screen.getByRole('button', { name: /Ask again/ }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: /Ask again/ }).getAttribute('aria-disabled'),
+    ).not.toBe('true'),
+  );
+  expect(screen.getByLabelText('Orion’s clue').textContent).toBe(clue.textContent);
+  expect((await api.workshop()).revision).toBe(4);
+});
+
+it('keeps the accepted letter open to review a stale Ask and read its clue at night', async () => {
+  save(resume, 1);
+  open();
+  await fireEvent.click(await screen.findByRole('button', { name: /Correspondence/ }));
+  await fireEvent.click(screen.getByRole('button', { name: /Orion/ }));
+  await fireEvent.click(await screen.findByText('Meet Orion'));
+  save({ ...resume, revision: 20, summary: { ...resume.summary, phase: 'night' } }, 1);
+  await fireEvent.click(screen.getByRole('button', { name: /Ask again/ }));
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'The Workshop changed. Review it and try again.',
+  );
+  await waitFor(() => expect(screen.queryByText('Meet Orion')).toBeNull());
+  expect(screen.queryByRole('button', { name: /Ask/ })).toBeNull();
+  expect(screen.getByLabelText('Orion’s clue').textContent).toContain('Let the sky hold still.');
 });

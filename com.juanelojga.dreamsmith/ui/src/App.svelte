@@ -152,7 +152,9 @@
 </script>
 
 <div class="workshop" class:still style:zoom={(save?.settings.scale ?? 100) / 100}>
-  {#if !room.pendingPreferences && !reading}<Recovery {room} />{/if}
+  {#if !room.pendingPreferences && (!reading || (!room.terms && room.recovery?.phase !== 'confirmed'))}<Recovery
+      {room}
+    />{/if}
   {#if room.error}
     <ReadError
       title={errorTitle}

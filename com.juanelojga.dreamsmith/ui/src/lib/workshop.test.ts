@@ -277,3 +277,43 @@ it('drops a pending Commission when another Workshop reuses the same seal', asyn
   expect(store.terms).toBeNull();
   expect(store.letterError).toBe('');
 });
+
+it('recovers one Ask on the reviewed letter and blocks duplicates and night asks', async () => {
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  const room = new Workshop(api);
+  const key = 'mock-' + api.trickId;
+  localStorage.setItem(key, JSON.stringify({ count: 1, workshop: saved }));
+  await room.refresh();
+  await room.inspect('1ORI');
+  const send = api.askClue;
+  const asks = vi.spyOn(api, 'askClue').mockImplementationOnce(async (fields) => {
+    await send(fields);
+    throw new Error('Lost reply');
+  });
+  const pending = room.askClue();
+  await room.askClue();
+  await pending;
+  expect(room.recovery).toMatchObject({
+    phase: 'confirmed',
+    recovered: true,
+    result: { letter: saved.letters[0] },
+  });
+  expect(room.view?.workshop.revision).toBe(20);
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      count: 1,
+      workshop: { ...saved, revision: 21, summary: { ...saved.summary, phase: 'night' } },
+    }),
+  );
+  await room.refresh();
+  await room.askClue();
+  await room.inspect('1ORI');
+  expect(room.terms?.canAsk).toBe(false);
+  await room.askClue();
+  expect(asks).toHaveBeenCalledExactlyOnceWith({
+    request_id: expect.any(String),
+    revision: 19,
+    order: '1ORI',
+  });
+});

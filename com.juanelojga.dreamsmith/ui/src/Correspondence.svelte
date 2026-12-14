@@ -91,7 +91,7 @@
         />
       {/if}
       {#if room.terms}
-        {#key room.order}<Terms terms={room.terms} {free} {save} />{/key}
+        {#key room.order}<Terms terms={room.terms} {free} {save} {room} />{/key}
       {:else if room.letterLoading}
         <div role="status">
           Opening the letter…

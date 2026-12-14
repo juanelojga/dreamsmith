@@ -1,4 +1,5 @@
 import {
+  askEvent,
   HandlerError,
   repairEvent,
   type Api,
@@ -181,7 +182,7 @@ export class Workshop {
     this.intent = null;
   }
 
-  private reviewedIntent(reviewed: WorkshopReply) {
+  private reviewedIntent(reviewed: { revision: number }) {
     if (this.spendingFrozen) return;
     if (reviewed.revision !== this.view?.workshop.revision) {
       this.recovery = { phase: 'failed', message: STALE };
@@ -269,6 +270,24 @@ export class Workshop {
   letterLoading = $state(false);
   letterError = $state('');
   private letterRequest = 0;
+
+  get canAsk() {
+    return (
+      !!this.terms?.canAsk &&
+      this.terms.letter.id === this.order &&
+      this.terms.revision === this.view?.workshop.revision &&
+      !this.letterLoading &&
+      !this.letterError &&
+      !this.spendingFrozen
+    );
+  }
+
+  async askClue() {
+    if (!this.terms || !this.canAsk) return;
+    const intent = this.reviewedIntent(this.terms);
+    if (intent)
+      await this.submit(askEvent, { ...intent, order: this.terms.letter.id }, this.api.askClue);
+  }
 
   async inspect(order: string | null) {
     const request = ++this.letterRequest;

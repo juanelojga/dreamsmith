@@ -1,11 +1,17 @@
 <script lang="ts">
   import { visitors, ingredients } from '../../backend/catalog-1.json';
   import { pana } from './lib/design';
+  import Recovery from './Recovery.svelte';
   import LetterArt from './LetterArt.svelte';
   import Icon from './lib/Icon.svelte';
   import type { CommissionReply, WorkshopReply } from './lib/api';
-  let { terms, free, save }: { terms: CommissionReply; free: number; save: WorkshopReply } =
-    $props();
+  import type { Workshop } from './lib/workshop.svelte';
+  let {
+    terms,
+    free,
+    save,
+    room,
+  }: { terms: CommissionReply; free: number; save: WorkshopReply; room: Workshop } = $props();
   let letter = $derived(terms.letter);
   const names: Record<string, { name: string }> = visitors;
   const jars: Record<string, { name: string }> = ingredients;
@@ -46,7 +52,7 @@
 
 <div class="pana-card">
   <div class="sheet">
-    <LetterArt visitor={letter.visitor} />
+    <LetterArt visitor={letter.visitor} known={!!letter.clue} />
     <h2 tabindex="-1" id="recipient">{name} <span class="pana-badge">{letter.status}</span></h2>
     {#if previous && terms.canAsk}<p>Last time · {previous}</p>{/if}
     <p class="request">{letter.request}</p>
@@ -74,7 +80,49 @@
         </p>
       {/if}
     </div>
-    {#if letter.clue}<p>“{letter.clue}”</p>{/if}
+    {#if terms.canAsk}
+      <details class="pana-collapsible">
+        <summary class="pana-collapsible__trigger" id="meet">
+          <span class="pana-collapsible__title">Meet {name}</span>
+          <Icon name="arrow-down-01" class="pana-collapsible__chevron" />
+        </summary>
+        <div class="pana-collapsible__content">
+          {#if letter.visitor === 'ROW'}<p>Rowan sets a brass compass on the counter.</p>
+          {:else if letter.visitor === 'ORI'}<p>
+              “I chart the stars all night. Just once, I’d like to float among them.”
+            </p>{/if}
+          {#if !letter.clue}<p>
+              {critical[0]} and {critical[1].toLowerCase()} matter most to {name}.
+            </p>{/if}
+          <div class="ask">
+            <button
+              type="button"
+              class="pana-button pana-button--primary"
+              id="ask"
+              aria-busy={room.recovery?.phase === 'sending' ? 'true' : undefined}
+              aria-disabled={!room.canAsk}
+              onclick={() => room.askClue()}
+            >
+              {letter.clue ? 'Ask again' : 'Ask for a clue'}
+            </button>
+            <span>Free · Trust {letter.trust}</span>
+          </div>
+        </div>
+      </details>
+    {/if}
+    {#if room.recovery && room.recovery.phase !== 'confirmed' && room.recovery.phase !== 'sending'}
+      <Recovery {room} />
+    {/if}
+    <div role="status" class:pana-visually-hidden={!letter.clue}>
+      {#if letter.clue}
+        <figure class="clue" aria-label={name + '’s clue'}>
+          <blockquote>“{letter.clue}”</blockquote>
+          <figcaption>
+            {name}’s clue · <strong>{critical[0]} and {critical[1].toLowerCase()}</strong>
+          </figcaption>
+        </figure>
+      {/if}
+    </div>
     {#if letter.reply}<p>{letter.reply}</p>{/if}
     {#if letter.id === '1ORI' && letter.status === 'accepted'}
       <div>
@@ -104,22 +152,6 @@
         <p>Recipe {terms.dream.recipe} · Woven day {terms.dream.day}</p>
         <p>{sequence(terms.dream.slots)}</p>
       </div>
-    {/if}
-    {#if terms.canAsk}
-      <details class="pana-collapsible">
-        <summary class="pana-collapsible__trigger" id="meet">
-          <span class="pana-collapsible__title">Meet {name}</span>
-          <Icon name="arrow-down-01" class="pana-collapsible__chevron" />
-        </summary>
-        <div class="pana-collapsible__content">
-          {#if letter.visitor === 'ROW'}<p>Rowan sets a brass compass on the counter.</p>
-          {:else if letter.visitor === 'ORI'}<p>
-              “I chart the stars all night. Just once, I’d like to float among them.”
-            </p>{/if}
-          <p>{critical[0]} and {critical[1].toLowerCase()} matter most to {name}.</p>
-          <p>Trust · {letter.trust}</p>
-        </div>
-      </details>
     {/if}
     <div bind:clientWidth={width}>
       <h3>{comparison}</h3>
@@ -213,6 +245,29 @@
     background: currentColor;
   }
 
+  .ask {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--pana-space-3);
+    margin-top: var(--pana-space-3);
+    font-size: var(--pana-font-size-secondary);
+  }
+  .clue {
+    margin: 0;
+    padding: var(--pana-space-3) var(--pana-space-4);
+    background: var(--pana-color-accent-muted);
+    border-inline-start: 3px solid var(--pana-color-accent);
+    border-radius: var(--pana-radius-element);
+  }
+  blockquote {
+    margin: 0 0 var(--pana-space-2);
+    font-family: var(--pana-font-family-serif);
+    font-size: var(--pana-font-size-title);
+  }
+  figcaption {
+    font-size: var(--pana-font-size-secondary);
+  }
   .request {
     font-family: var(--pana-font-family-serif);
     font-size: var(--pana-font-size-title);

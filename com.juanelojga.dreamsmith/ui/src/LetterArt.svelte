@@ -1,5 +1,5 @@
 <script lang="ts">
-  let { visitor }: { visitor: string } = $props();
+  let { visitor, known }: { visitor: string; known: boolean } = $props();
   const stars = [
     [33, 19],
     [97, 36],
@@ -88,9 +88,20 @@
       {#each Array(32) as _, i (i)}
         <path d="M0-34v{i % 4 === 0 ? 8 : 3}" transform="rotate({i * 11.25})" />
       {/each}
-      <path d="M-22 22 0-9 22-22 0 9Z" fill="#ffe9bb" />
-      <path d="M22-22 9 0 0 9 -9 0Z" fill="#e5794f" />
+      <g class="needle" class:known>
+        <path d="M-22 22 0-9 22-22 0 9Z" fill="#ffe9bb" />
+        <path d="M22-22 9 0 0 9 -9 0Z" fill="#e5794f" />
+      </g>
       <circle r="4" fill="#452845" />
     </g>
   {/if}
 </svg>
+
+<style>
+  .needle {
+    transition: transform 450ms ease-out;
+  }
+  .known {
+    transform: rotate(55deg);
+  }
+</style>

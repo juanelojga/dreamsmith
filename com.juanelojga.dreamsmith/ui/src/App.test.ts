@@ -214,6 +214,7 @@ it('shows the saved Tree and opens both stations for editing', async () => {
   expect(screen.getByText(/Sleeping Bud.*Unborn Idea.*Seed/)).toBeTruthy();
   expect(screen.getByText(/Emphasis.*Discovery/)).toBeTruthy();
   await inspect('Resume Tree');
+  expect(await screen.findByRole('heading', { name: /Growth.*Selected/ })).toBeTruthy();
   expect((await screen.findByRole('combobox', { name: 'Root' })).textContent).toBe(
     'Moonlight Fragment',
   );
@@ -1039,6 +1040,7 @@ it('keeps Pause and the practice draft on failure, then returns and resumes the 
   open();
   await inspect('Continue');
   await inspect('Resume Loom');
+  expect(await screen.findByText(/Moonlight Fragment selected/)).toBeTruthy();
   expect(await screen.findByRole('radio', { name: 'Practice', checked: true })).toBeTruthy();
   expect(screen.getByRole('button', { name: /Narrative.*Empty/ })).toBeTruthy();
   expect(screen.getByRole('button', { name: /Awakening.*Empty/ })).toBeTruthy();
@@ -1077,6 +1079,21 @@ it('saves on station departure before the idle timer and offers both conflict ch
   expect(await screen.findByRole('button', { name: /Foundation.*Silent Pearl/ })).toBeTruthy();
 });
 
+it('keeps the visible history entry on Back when a checkpoint fails', async () => {
+  save(resume, 1);
+  const api = createApi(Trick({ id }));
+  render(App, { api });
+  await inspect(/^Loom/);
+  const send = api.saveDraft;
+  vi.spyOn(api, 'saveDraft').mockImplementationOnce((fields) => send({ ...fields, scene: '31' }));
+  await inspect('Restore suggestion');
+  history.replaceState({ selection: null, opened: 2 }, '');
+  window.dispatchEvent(new PopStateEvent('popstate'));
+  await screen.findByRole('button', { name: 'Retry save' });
+  await waitFor(() => expect(history.state.supplies?.scene).toBe('loom'));
+  expect(screen.getByRole('heading', { name: 'Loom' })).toBeTruthy();
+});
+
 it('keeps the station menu transient and checkpoints both drafts when moving to the Tree', async () => {
   const tree = 'MOO,-,-,-,-,-,-,-,-,-,-';
   save({ ...resume, unlocks: ['rooted'], draft: { ...resume.draft, tree } }, 1);
@@ -1092,4 +1109,14 @@ it('keeps the station menu transient and checkpoints both drafts when moving to 
     tree,
     slots: 'MEL,MOO,LAU,OCE,PEA',
   });
+});
+
+it('checkpoints the stable Loom on departure even before the first socket edit', async () => {
+  save({ ...resume, draft: { ...resume.draft, scene: '04', selection: '' } }, 1);
+  const api = createApi(Trick({ id }));
+  render(App, { api });
+  await inspect(/^Loom/);
+  await inspect('Workshop');
+  await screen.findByRole('button', { name: 'Resume Loom' });
+  expect((await api.workshop()).draft).toEqual({ ...resume.draft, selection: '' });
 });

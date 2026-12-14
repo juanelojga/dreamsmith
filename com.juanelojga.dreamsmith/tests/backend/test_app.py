@@ -64,6 +64,8 @@ class DraftTest(unittest.TestCase):
                 {"slots": "MEL, MOO,-,-,-", "scene": "31"},
                 "Choose five valid slots, using a blank for an empty one.",
             ),
+            ({"scene": "29", "selection": ""}, "Choose an available scene and selection."),
+            ({"scene": "22", "selection": ""}, "Choose an available scene and selection."),
             ({"scene": "16"}, "Choose an available scene and selection."),
             ({"selection": "Growth"}, "Choose an available scene and selection."),
             ({"selection": "unknown"}, "Choose an available scene and selection."),
@@ -75,6 +77,26 @@ class DraftTest(unittest.TestCase):
         self.assertFalse(
             trick.call("receipt", app_support=self.data, params={"request_id": "midway"})["found"]
         )
+
+    def test_failed_checkpoint_rolls_back_and_replay_cannot_revive_a_retired_run(self) -> None:
+        before = trick.call("workshop", app_support=self.data)
+        with interrupt_receipt(self.data), redirect_stderr(StringIO()):
+            self.assertEqual(
+                self.save(), {"ok": False, "error": "Something went wrong. Try again."}
+            )
+        self.assertEqual(trick.call("workshop", app_support=self.data), before)
+        saved = self.save()
+        self.assertEqual(
+            self.save(slots=""),
+            {"ok": False, "error": "This request was already used for a different action."},
+        )
+        trick.call(
+            "new_game",
+            app_support=self.data,
+            payload={"request_id": "replace", "revision": 4, "replace": True},
+        )
+        self.assertEqual(self.save(), saved)
+        self.assertEqual(trick.call("workshop", app_support=self.data)["draft"], FIRST["draft"])
 
     def test_tree_and_loom(self) -> None:
         with sqlite3.connect(self.data / "data.db") as conn:

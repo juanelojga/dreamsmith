@@ -41,7 +41,9 @@
 
 {#snippet field(index: number, label: string, branch = '', options = items)}
   <div>
-    <label class="pana-field__label" for={'tree-' + index}>{label}</label>
+    <div class="pana-field__labels">
+      <label class="pana-field__label" for={'tree-' + index}>{label}</label>
+    </div>
     <div class="pana-selector">
       <button
         id={'tree-' + index}
@@ -79,7 +81,10 @@
   {#each branches as branch, i (branch)}
     {@const start = i * 3 + 1}
     <div class="pana-card">
-      <h3 class="pana-card__title">{branch}</h3>
+      <h3 class="pana-card__title">
+        {branch}
+        {#if room.draft?.selection === branch}<span class="pana-badge">Selected</span>{/if}
+      </h3>
       <div class="fields">
         {@render field(start, branch + ' ingredient 1', branch)}
         {@render field(start + 1, branch + ' ingredient 2', branch)}

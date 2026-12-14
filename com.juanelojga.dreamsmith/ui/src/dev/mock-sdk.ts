@@ -186,7 +186,15 @@ function validTree(tree: string) {
 }
 
 function validPlace(db: Db, current: WorkshopReply, scene: string, selection: string) {
-  if (!/^(0[2346789]|1[0-478]|2[0235679]|30)$/.test(scene)) return false;
+  const world = current.summary;
+  if (!world || !/^(0[2-9]|1[0-478]|2[0235679]|30)$/.test(scene)) return false;
+  if (['02', '03'].includes(scene) && world.day !== 1) return false;
+  if (['22', '23'].includes(scene) && world.phase !== 'night') return false;
+  if (
+    scene === '29' &&
+    !db.book?.some((page) => page.run === world.run && page.cycle === world.cycle - 1)
+  )
+    return false;
   if (!selection) return true;
   if (['26', '27'].includes(scene)) return branches.includes(selection);
   if (['08', '09'].includes(scene)) return Object.hasOwn(routes, selection);

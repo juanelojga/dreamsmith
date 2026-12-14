@@ -510,3 +510,49 @@ it('recovers a lost checkpoint by receipt and blocks an older reviewed submissio
   await room.submit('weave', fields, action);
   expect(action).not.toHaveBeenCalled();
 });
+
+it('cannot lose a second Tree edit while refreshing the first receipt', async () => {
+  const { room } = await drafting();
+  const base = { ...resume, revision: 20, unlocks: ['rooted'] };
+  localStorage.setItem(
+    'mock-com.juanelojga.dreamsmith',
+    JSON.stringify({ workshop: base, count: 1 }),
+  );
+  await room.refresh();
+  room.closeLoom();
+  const draft = {
+    ...resume.draft,
+    scene: '26',
+    selection: 'Growth',
+    tree: 'MOO,BUD,-,-,-,-,-,-,-,-,-',
+  };
+  room.editDraft(draft);
+  vi.useFakeTimers();
+  void room.flushDraft();
+  await vi.advanceTimersByTimeAsync(180);
+  expect(room.draft?.tree).toBe(draft.tree);
+  room.editDraft({ ...draft, tree: 'MOO,BUD,IDE,Seed,-,-,-,-,-,-,Growth' });
+  await vi.advanceTimersByTimeAsync(1400);
+  expect(room.view?.workshop.draft?.tree).toBe('MOO,BUD,IDE,Seed,-,-,-,-,-,-,Growth');
+});
+
+it('offers a choice when chat changes the draft before an earlier receipt arrives', async () => {
+  const { room, api } = await drafting();
+  const send = api.saveDraft;
+  vi.spyOn(api, 'saveDraft').mockImplementationOnce(async (fields) => {
+    await send(fields);
+    throw new Error('Lost response');
+  });
+  vi.spyOn(api, 'receipt').mockRejectedValueOnce(new Error('Offline'));
+  await room.loom!.edit('MEL,-,-,-,-');
+  expect(await room.flushDraft()).toBe(false);
+  const chat = { ...resume.draft, slots: 'PEA,-,-,-,-' };
+  await api.saveDraft({ ...chat, request_id: 'chat', revision: 20 });
+  await room.refresh();
+  await room.checkAgain();
+  expect(room.draftConflict).toBe(true);
+  expect(room.draft?.slots).toBe('MEL,-,-,-,-');
+  room.loadSaved();
+  expect(room.loom?.slots).toBe(chat.slots);
+  expect(room.draftConflict).toBe(false);
+});

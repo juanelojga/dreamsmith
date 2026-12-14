@@ -208,6 +208,7 @@
         </button>
       </div>
     {:else}
+      {#if names[loom.selection]}<p>{names[loom.selection]} selected</p>{/if}
       <p class="hint">
         Choose a socket to edit or swap. Edits save automatically. Ingredients stay in the Vault.
       </p>
@@ -228,7 +229,9 @@
             class="pana-list__item pana-list__item--emphasized"
             id={'socket-' + i}
             onclick={() => choose(i)}
-            aria-current={active === i ? 'true' : undefined}
+            aria-current={active === i || (active < 0 && ids.indexOf(loom.selection) === i)
+              ? 'true'
+              : undefined}
           >
             <span class="pana-list__start" aria-hidden="true">
               {#if jar}<Jar item={jar} />{:else}<span class="ring" class:next={next === i}>

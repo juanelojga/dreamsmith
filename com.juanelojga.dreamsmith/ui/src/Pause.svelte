@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Workshop } from './lib/workshop.svelte';
   import type { Draft, Summary } from './lib/api';
+  import ReadError from './ReadError.svelte';
   import Icon from './lib/Icon.svelte';
 
   let {
@@ -84,26 +85,15 @@
         </div>
       </article>
     {:else if status?.phase === 'failed' || status?.phase === 'uncertain'}
-      <article role="alert">
-        <p>{status.message}</p>
-        {#if uncertain}
-          <button
-            type="button"
-            class="pana-button pana-button--secondary"
-            onclick={() => room.checkAgain()}
-          >
-            Check again
-          </button>
-        {:else if !paused}
-          <button
-            type="button"
-            class="pana-button pana-button--secondary"
-            onclick={() => room.flushDraft()}
-          >
-            Retry save
-          </button>
-        {/if}
-      </article>
+      <div class="save-error">
+        <ReadError
+          title={uncertain ? 'Save not yet confirmed' : 'Draft not saved'}
+          error={status.message}
+          loading={leaving || room.loading}
+          label={uncertain ? 'Check again' : 'Retry save'}
+          retry={() => (uncertain ? room.checkAgain() : room.flushDraft())}
+        />
+      </div>
     {:else}
       <span role="status">{room.savingDraft ? 'Saving…' : 'Unsaved edits'}</span>
     {/if}
@@ -153,15 +143,12 @@
   <div class="pana-dialog__content">
     {#if paused}{@render notice()}{/if}
     {#if room.error}
-      <p role="alert">{room.error}</p>
-      <button
-        type="button"
-        class="pana-button pana-button--secondary"
-        disabled={room.loading}
-        onclick={() => room.refresh()}
-      >
-        Retry
-      </button>
+      <ReadError
+        title="Refresh failed"
+        error={room.error}
+        loading={room.loading}
+        retry={() => room.refresh()}
+      />
     {/if}
     <details class="pana-collapsible">
       <summary class="pana-collapsible__trigger">
@@ -221,6 +208,9 @@
     justify-content: flex-end;
     margin-left: auto;
     color: var(--pana-color-text-secondary);
+  }
+  .save-error {
+    min-width: 0;
   }
   .choices {
     margin-top: var(--pana-space-2);

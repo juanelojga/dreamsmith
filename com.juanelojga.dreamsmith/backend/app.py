@@ -1226,13 +1226,25 @@ def save_draft() -> Result:
 
 def valid_selection(
     conn: sqlite3.Connection,
-    run: int,
+    world: sqlite3.Row,
     fields: dict[str, Any],
     catalog: dict[str, Any],
     letters: list[dict[str, Any]],
 ) -> bool:
     scene, selection = fields["scene"], fields["selection"]
-    if scene not in STABLE_SCENES or scene == "05":
+    run = world["id"]
+    if scene not in STABLE_SCENES:
+        return False
+    if scene in ("02", "03") and world["day"] != 1:
+        return False
+    if scene in ("22", "23") and world["phase"] != "night":
+        return False
+    if (
+        scene == "29"
+        and not conn.execute(
+            "SELECT 1 FROM years WHERE run=? AND cycle=?", (run, world["cycle"] - 1)
+        ).fetchone()
+    ):
         return False
     if not selection:
         return True
@@ -1274,7 +1286,7 @@ def checkpoint(
         raise Fail("Choose five valid slots, using a blank for an empty one.")
     if tree and not valid_tree(tree, catalog):
         raise Fail("Check the root, branches, motifs and emphasis.")
-    if not valid_selection(conn, run, fields, catalog, letters):
+    if not valid_selection(conn, world, fields, catalog, letters):
         raise Fail("Choose an available scene and selection.")
     draft = {**fields, "order": fields["order"] or None}
     conn.execute(

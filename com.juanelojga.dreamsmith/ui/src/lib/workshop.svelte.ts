@@ -132,16 +132,25 @@ export class Workshop {
     }
   }
 
-  private loomChanged(item?: string) {
-    if (!this.loom) return;
-    const { slots, order } = this.loom;
-    this.editDraft({
-      scene: '17',
-      selection: item ?? (this.draft?.scene === '17' ? this.draft.selection : ''),
-      order: order || null,
-      slots,
+  private snapshot(parent: Pick<Draft, 'scene' | 'selection'>): Draft {
+    const loom = parent.scene === '17' ? this.loom : null;
+    return {
+      ...parent,
+      order: loom ? loom.order || null : (this.draft?.order ?? null),
+      slots: loom ? loom.slots : (this.draft?.slots ?? ''),
       tree: this.draft?.tree ?? '',
-    });
+    };
+  }
+
+  async leaveStation(parent: Pick<Draft, 'scene' | 'selection'>) {
+    if (
+      !this.checkpointPending &&
+      (parent.scene === '17' || parent.scene === '26') &&
+      this.draft?.scene !== parent.scene
+    ) {
+      this.edits = this.snapshot(parent);
+    }
+    return (await this.flushDraft()) && !this.edits;
   }
 
   editDraft(draft: Draft) {
@@ -155,15 +164,7 @@ export class Workshop {
     if (this.draftConflict) return false;
     const run = this.view?.workshop.summary?.run;
     if (!run) return false;
-    if (!this.checkpointPending) {
-      const atLoom = parent.scene === '17' && this.loom;
-      this.edits = {
-        ...parent,
-        order: atLoom ? atLoom.order || null : (this.draft?.order ?? null),
-        slots: atLoom ? atLoom.slots : (this.draft?.slots ?? ''),
-        tree: this.draft?.tree ?? '',
-      };
-    }
+    if (!this.checkpointPending) this.edits = this.snapshot(parent);
     if (!(await this.flushDraft()) || this.edits || run !== this.view?.workshop.summary?.run)
       return false;
     this.closeLoom(true);
@@ -296,6 +297,7 @@ export class Workshop {
     try {
       receipt = await this.api.receipt({ request_id: intent.request_id });
     } catch (error) {
+      if (this.intent !== intent) return;
       if (error instanceof HandlerError) {
         if (error.message === 'Something went wrong. Try again.')
           return this.uncertain(intent, error.message);
@@ -321,10 +323,10 @@ export class Workshop {
 
   private async confirm(intent: Intent, result: EventResult, recovered: boolean) {
     this.recovery = { phase: 'confirmed', event: intent.event, result, recovered };
-    // Only acknowledge the snapshot that was submitted. Later edits still need their own receipt.
-    if (intent.event === draftEvent && this.sent === this.edits) this.edits = null;
     await this.afterEvent(result);
-    if (intent.event === draftEvent) {
+    if (intent.event === draftEvent && this.intent === intent) {
+      // A newer chat save can reach the screen before our original receipt.
+      if (this.sent === this.edits && !this.draftConflict) this.edits = null;
       this.sent = null;
       // A failed refresh must not revert an acknowledged draft, including an untouched station.
       if (this.view && result.draft && this.view.workshop.revision < result.revision) {
@@ -430,7 +432,7 @@ export class Workshop {
   loom = $state.raw<Loom | null>(null);
   private loomOpen = false;
 
-  openLoom(order?: string) {
+  openLoom(order?: string, item?: string) {
     const save = this.view?.workshop;
     if (!save?.summary?.repaired) return;
     this.loomOpen = true;
@@ -438,8 +440,9 @@ export class Workshop {
       this.api,
       { ...save, draft: this.draft },
       () => void this.refresh(),
-      (item) => this.loomChanged(item),
+      () => this.editDraft(this.snapshot({ scene: '17', selection: this.loom?.selection ?? '' })),
     );
+    if (item) this.loom.selection = item;
     if (order !== undefined && order !== this.loom.order) return this.loom.chooseOrder(save, order);
     return this.loom.select(save, order);
   }

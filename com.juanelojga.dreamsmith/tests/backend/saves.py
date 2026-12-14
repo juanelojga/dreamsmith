@@ -94,3 +94,23 @@ def interrupt_receipt(data: Path) -> Iterator[None]:
             yield
         finally:
             conn.execute("DROP TRIGGER interrupt")
+
+
+ROUTES = json.loads((Path(__file__).parents[1] / "routes.json").read_text())
+
+
+def independent_dawn(data: Path) -> None:
+    """One AP left after earlier trips. Reject even hidden changes to visit counts."""
+    with closing(sqlite3.connect(data / "data.db")) as conn:
+        conn.executescript("""
+            UPDATE worlds SET day=3, ap=1, repaired=1, market_open=1 WHERE id=1;
+            UPDATE days SET closed=1, bundle_claimed=1 WHERE run=1;
+            INSERT INTO days VALUES (1,3,120,0,NULL,NULL,NULL,0);
+            INSERT INTO visits VALUES (1,'sea',2);
+            CREATE TRIGGER no_trip BEFORE UPDATE ON visits
+                BEGIN SELECT RAISE(ABORT, 'Paid trip'); END;
+            CREATE TRIGGER no_route BEFORE INSERT ON visits
+                BEGIN SELECT RAISE(ABORT, 'New route'); END;
+            CREATE TRIGGER no_reset BEFORE DELETE ON visits
+                BEGIN SELECT RAISE(ABORT, 'Reset'); END;
+        """)

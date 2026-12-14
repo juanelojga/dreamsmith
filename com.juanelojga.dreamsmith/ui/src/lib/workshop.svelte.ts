@@ -9,6 +9,8 @@ import {
   type CommissionReply,
   type Draft,
   type Preferences,
+  type Summary,
+  type SuppliesReply,
   type Settings,
   type EventResult,
   type ReceiptReply,
@@ -267,6 +269,39 @@ export class Workshop {
     }
   }
 
+  // Keep the balance and prices together until both reads agree on the revision.
+  supplies = $state.raw<(SuppliesReply & { summary: Summary }) | null>(null);
+  suppliesLoading = $state(false);
+  suppliesError = $state('');
+  private suppliesOpen = false;
+  private supplyRequest = 0;
+
+  async readSupplies(open: boolean) {
+    const request = ++this.supplyRequest;
+    this.suppliesOpen = open;
+    this.suppliesLoading = open;
+    if (!open) {
+      this.supplies = null;
+      this.suppliesError = '';
+      return;
+    }
+    try {
+      const result = await this.api.supplies();
+      if (request !== this.supplyRequest) return;
+      const current = this.view?.workshop;
+      if (!current?.summary || result.revision !== current.revision) {
+        if (result.revision > this.revision && !this.pending) void this.refresh();
+        throw new HandlerError(STALE);
+      }
+      this.supplies = { ...result, summary: current.summary };
+      this.suppliesError = '';
+    } catch (error) {
+      if (request === this.supplyRequest) this.suppliesError = readError(error);
+    } finally {
+      if (request === this.supplyRequest) this.suppliesLoading = false;
+    }
+  }
+
   order = $state<string | null>(null);
   terms = $state.raw<CommissionReply | null>(null);
   letterLoading = $state(false);
@@ -430,6 +465,8 @@ export class Workshop {
           count !== this.view?.count
         )
           this.view = { workshop, count };
+        if (this.suppliesOpen && workshop.revision !== previous?.revision)
+          await this.readSupplies(run === priorRun);
         if (this.order && workshop.revision !== previous?.revision) {
           const keep = run === priorRun && workshop.letters.some((l) => l.id === this.order);
           void this.inspect(keep ? this.order : null);

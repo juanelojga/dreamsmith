@@ -3,6 +3,7 @@
 //
 // In the browser console:
 //   localStorage.mockMode = 'empty' | 'error' | 'slow' | 'unreadable' | ''   then reload
+import { readSupplies } from './supplies';
 import { validDream } from './dream';
 import { freePlaces } from '../lib/counter';
 import { visitors, fees } from '../../../backend/catalog-1.json';
@@ -32,6 +33,9 @@ type EventInput = Preferences | NewGame | RepairLoom | AskClue | Decision;
 
 interface Db {
   count: number;
+  stock?: Record<string, number>;
+  bundleClaimed?: boolean;
+  traded?: boolean;
   workshop?: WorkshopReply;
   book?: BookPage[];
   dreams?: (Dream & { run: number })[];
@@ -137,6 +141,10 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
   const outcome = applyEvent(current, payload);
   if (!outcome.ok) return outcome;
   const { result, updated } = outcome;
+  if (event === 'new_game') {
+    db.stock = Object.fromEntries(starterStock.map(({ item, quantity }) => [item, quantity]));
+    db.bundleClaimed = db.traded = false;
+  }
   db.workshop = { ...current, ...updated, revision: result.revision, summary: result.summary };
   db.receipts = {
     ...db.receipts,
@@ -427,6 +435,11 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         trustDelta:
           change === null ? null : Math.min(100, Math.max(0, letter.trust + change)) - letter.trust,
       } satisfies CommissionReply;
+    },
+    supplies: (db) => {
+      const { summary, revision, unlocks } = workshop(db);
+      if (summary?.status !== 'active') return reject('Start or continue a world first.');
+      return readSupplies(summary, revision, unlocks, db.stock, db.bundleClaimed, db.traded);
     },
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },

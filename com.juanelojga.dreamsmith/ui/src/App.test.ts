@@ -24,6 +24,111 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const inspect = async (name: string | RegExp) =>
+  fireEvent.click(await screen.findByRole('button', { name }));
+
+it('takes a Vault selection to the Loom without reserving or changing the saved draft', async () => {
+  localStorage.setItem(
+    'mock-' + id,
+    JSON.stringify({ count: 1, workshop: resume, stock: { MEL: 1, MOO: 1, LAU: 1, PEA: 2 } }),
+  );
+  open();
+  await inspect(/^Vault/);
+  expect(screen.getByLabelText('Loading supplies')).toBeTruthy();
+  await inspect(/Stardust.*0 in stock/);
+  expect(screen.getByText(/Stall.*locked/i)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Take to Loom' })).toBeNull();
+  await inspect(/Silent Pearl.*2 in stock/);
+  expect(screen.getByText(/Void.*Silence.*Harmony/)).toBeTruthy();
+  expect(screen.getByText('Stability').nextElementSibling?.textContent).toBe('30');
+  await inspect('Take to Loom');
+  expect(screen.getByRole('heading', { name: 'Loom' })).toBeTruthy();
+  expect(screen.getByText(/Narrative.*Silent Pearl/)).toBeTruthy();
+  await inspect('Cancel');
+  expect(screen.getByRole('heading', { name: 'Silent Pearl' })).toBeTruthy();
+  const api = createApi(Trick({ id }));
+  expect(await api.workshop()).toEqual(resume);
+  expect((await api.supplies()).stock).toContainEqual({ item: 'PEA', quantity: 2 });
+});
+
+it('inspects the Sleeping Sea at 1 AP and quotes the stall without spending', async () => {
+  const workshop = {
+    ...resume,
+    summary: { ...resume.summary, day: 3, ap: 1 },
+    unlocks: ['map', 'stall', 'market'],
+  };
+  localStorage.setItem('mock-' + id, JSON.stringify({ count: 1, workshop, stock: { PEA: 2 } }));
+  open();
+  await inspect(/^Map/);
+  expect(await screen.findByText('You do not have enough action points.')).toBeTruthy();
+  await inspect(/Sleeping Sea.*2 AP/);
+  expect(screen.getByText(/Guaranteed.*Ocean Whisper/)).toBeTruthy();
+  expect(screen.getByText(/Rain on Glass.*Paper Kite.*Mirror Shadow.*Silent Pearl/)).toBeTruthy();
+  await inspect('Open Vault');
+  expect(screen.getByRole('heading', { name: 'Ocean Whisper' })).toBeTruthy();
+  await inspect(/Stardust.*0 in stock/);
+  await inspect('Stall · 18 G');
+  expect(screen.getByText(/120 G.*102 G/)).toBeTruthy();
+  const quantity = screen.getByRole('spinbutton', { name: 'Quantity' });
+  await fireEvent.keyDown(quantity, { key: 'ArrowUp' });
+  expect(screen.getByText(/120 G.*84 G/)).toBeTruthy();
+  await fireEvent.input(quantity, { target: { value: '7' } });
+  expect(screen.getByText('You do not have enough gold.')).toBeTruthy();
+  await inspect('Barter');
+  expect(screen.getByText(/2 → 1 Silent Pearl/)).toBeTruthy();
+  await inspect('Keep pearl');
+  expect(await createApi(Trick({ id })).workshop()).toEqual(workshop);
+});
+
+it('retries the Vault and shows town supplies separately from empty jars and a missing draft item', async () => {
+  const workshop = {
+    ...resume,
+    summary: { ...resume.summary, day: 3, gold: 0, ap: 0, phase: 'night' },
+    unlocks: ['map', 'stall', 'blooming', 'market'],
+    draft: { ...resume.draft, slots: 'MOO,MOO,OCE,LAU,-' },
+  };
+  save(workshop, 1);
+  open();
+  const vault = await screen.findByRole('button', { name: /^Vault/ });
+  localStorage.setItem('mockMode', 'error');
+  await fireEvent.click(vault);
+  expect((await screen.findByRole('alert')).textContent).toContain('Supplies unavailable');
+  localStorage.removeItem('mockMode');
+  await inspect('Retry');
+  expect(await screen.findByText('The Vault is empty')).toBeTruthy();
+  expect(screen.getByText(/Tree only/)).toBeTruthy();
+  expect(screen.getByText(/Moonlight Fragment × 1.*Bottled Laughter × 1/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Take to Loom' })).toBeNull();
+  await inspect('Missing 2 · Moonlight Fragment');
+  await inspect('Stall · 8 G');
+  expect(screen.getByText(/Available today/)).toBeTruthy();
+  localStorage.setItem(
+    'mock-' + id,
+    JSON.stringify({
+      workshop: { ...workshop, revision: 20 },
+      count: 1,
+      bundleClaimed: true,
+      traded: true,
+    }),
+  );
+  changed();
+  expect(await screen.findByText('Already claimed today.')).toBeTruthy();
+  await inspect('Barter');
+  expect(screen.getByText('You have already made this trade.')).toBeTruthy();
+});
+
+it('drops open Vault navigation when a chat replacement changes the Workshop', async () => {
+  save(resume, 1);
+  open();
+  await inspect(/^Vault/);
+  await screen.findByRole('heading', { name: 'Dream Vault' });
+  save({ ...resume, revision: 20, summary: { ...resume.summary, run: 3 } }, 1);
+  changed();
+  await inspect('Continue');
+  expect(screen.queryByRole('heading', { name: 'Dream Vault' })).toBeNull();
+  expect(screen.getByText('Current Commission')).toBeTruthy();
+});
+
 it('announces opening and starts a first morning without a replacement prompt', async () => {
   open();
   expect(screen.getByRole('status').textContent).toContain('Opening');
@@ -131,7 +236,7 @@ beforeAll(async () => {
     this.dispatchEvent(new Event('close'));
   };
   const controls = import.meta.glob(
-    '../../../vendor/pana-design-system/design/components/{dialog,alertdialog,bottomsheet,slider,textinput,drag,table}/*.js',
+    '../../../vendor/pana-design-system/design/components/{dialog,alertdialog,bottomsheet,slider,textinput,numberinput,drag,table}/*.js',
   );
   await Promise.all(Object.values(controls).map((load) => load()));
 });

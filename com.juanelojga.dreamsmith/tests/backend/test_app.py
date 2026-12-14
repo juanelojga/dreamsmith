@@ -27,6 +27,7 @@ from saves import (
     RESUME,
     START,
     WEAVE,
+    independent_dawn,
     interrupt_receipt,
     saved_book,
     saved_receipt,
@@ -35,6 +36,88 @@ from saves import (
 
 
 class WorkshopTest(unittest.TestCase):
+    def test_supplies_first_morning(self) -> None:
+        with tempfile.TemporaryDirectory() as data:
+            self.assertEqual(
+                trick.call("supplies", app_support=data),
+                {"ok": False, "error": "Start or continue a world first."},
+            )
+            trick.call("new_game", app_support=data, payload=START)
+            result = trick.call("supplies", app_support=data)
+            self.assertTrue(result["ok"])
+            self.assertEqual(result["revision"], 1)
+            self.assertFalse(result["routes"] or result["reserve"])
+            self.assertFalse(result["bundleAvailable"] or result["barterAvailable"])
+            self.assertEqual(len(result["stock"]), 25)
+            self.assertEqual(
+                [j for j in result["stock"] if j["quantity"]], FIRST["changes"]["stock"]
+            )
+            items = {item["id"]: item for item in result["items"]}
+            self.assertEqual(len(items), 25)
+            self.assertEqual(
+                items["PEA"],
+                {
+                    "id": "PEA",
+                    "name": "Silent Pearl",
+                    "family": "Void",
+                    "traits": [20, -5, -10, -5, -5, 10, 30],
+                    "motif": "Silence",
+                    "domain": "Harmony",
+                    "price": 9,
+                    "source": "Common",
+                    "available": True,
+                    "sources": [
+                        {"id": "stall", "status": "locked"},
+                        {"id": "sea", "status": "locked"},
+                        {"id": "bundle", "status": "locked"},
+                    ],
+                },
+            )
+            self.assertFalse(items["STA"]["available"])
+            self.assertEqual(items["ECH"]["sources"], [{"id": "barter", "status": "locked"}])
+
+    def test_supplies_daily_and_cycle_allowances_are_separate_from_owned_stock(self) -> None:
+        with tempfile.TemporaryDirectory() as data:
+            trick.call("new_game", app_support=data, payload=START)
+            independent_dawn(Path(data))
+            with sqlite3.connect(Path(data) / "data.db") as conn:
+                conn.executescript("""
+                    UPDATE worlds SET gold=0, ap=0, phase='night';
+                    UPDATE cycles SET tree_stage='blooming';
+                    DELETE FROM stock;
+                """)
+            conn.close()
+            result = trick.call("supplies", app_support=data)
+            self.assertTrue(result["bundleAvailable"])
+            self.assertFalse(result["barterAvailable"])
+            self.assertFalse(any(row["quantity"] for row in result["stock"]))
+            self.assertFalse(any(item["available"] for item in result["items"]))
+            self.assertEqual(
+                result["reserve"],
+                [
+                    {"item": key, "quantity": 1}
+                    for key in ("MOO", "BUD", "IDE", "OCE", "KTE", "PEA", "LAU")
+                ],
+            )
+            with sqlite3.connect(Path(data) / "data.db") as conn:
+                conn.executescript("""
+                    UPDATE worlds SET phase='afternoon', ap=2;
+                    UPDATE days SET bundle_claimed=1 WHERE day=3;
+                    UPDATE cycles SET traded=1, tree_stage='rooted';
+                    INSERT INTO stock VALUES (1,'PEA',2),(1,'MID',1);
+                """)
+            conn.close()
+            used = trick.call("supplies", app_support=data)
+            self.assertFalse(used["bundleAvailable"] or used["barterAvailable"] or used["reserve"])
+            jars = {i["id"]: i for i in used["items"]}
+            self.assertTrue(jars["MID"]["available"])
+            self.assertEqual(jars["MID"]["sources"], [{"id": "tree", "status": "locked"}])
+            self.assertEqual(jars["SEC"]["sources"], [{"id": "tree", "status": "granted"}])
+            self.assertEqual(jars["ECH"]["sources"], [{"id": "barter", "status": "traded"}])
+            self.assertIn({"id": "bundle", "status": "claimed"}, jars["PEA"]["sources"])
+            self.assertIn({"id": "sea", "status": "open"}, jars["PEA"]["sources"])
+            self.assertEqual(trick.call("supplies", app_support=data), used)
+
     def test_reopen_before_play(self) -> None:
         for count in (0, 2):
             with self.subTest(count=count), tempfile.TemporaryDirectory() as data:

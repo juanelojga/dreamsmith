@@ -8,6 +8,8 @@ The planned first chapter, **The First Midnight**, spans seven nights. You’ll 
 
 The [Dreamsmith trick](com.juanelojga.dreamsmith/) can start a Workshop or continue a saved one. New game asks before replacing an active save. Starting over keeps your settings, lifetime dream count (including older installations) and Book of Years pages. It clears the old draft and personal stories. The first morning opens with a broken Loom, 120 G, 6 AP and six starter jars. Drag the shuttle to the ring or select them in order to mend the Loom for free and reveal Orion’s letter. Open the seal or choose Correspondence to inspect the request, motifs and target traits. Open Meet to ask for a free clue without reserving a place. A crafted dream shows its match, projected payout and trust change. Accept a Commission to save its clue and reserve one of three places until delivery. Later keeps the offer open. Decline closes it for today without costing trust. Orion’s first letter cannot be declined. Accept it to see the first socket and suggested recipe. Weaving is still planned.
 
+After repair, open the Vault to inspect any of the 25 jars, including empty ones. Take to Loom carries a selection without reserving stock. In a save past Orion’s lesson, the map shows each route’s guaranteed find and possible bonuses. The stall lets you compare prices, check a free bundle and review a barter. These views are read-only. Town supplies appear separately when the Midnight Tree blooms.
+
 ## Run locally
 
 Use Node.js 22 or later, Python 3.12, and [uv](https://docs.astral.sh/uv/). From the repository root, initialize the Pana Design System submodule and install the JavaScript dependencies.

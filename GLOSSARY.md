@@ -10,6 +10,10 @@ Use these terms when discussing [Dreamsmith](docs/dreamsmith.md) and its Pana in
 
 **Loom** is the workshop tool for combining ingredients into a dream.
 
+**Vault** holds the ingredients the Dreamsmith owns. Each jar tracks one ingredient, even when empty.
+
+**Town supplies** are the seven ingredients the town sets aside for the Midnight Tree when it blooms. This reserve is separate from the **Vault**.
+
 **Commission** is a visitor's request for a dream. The visitor's letter records its terms and progress.
 
 **Counter place** is one of three spaces a **Commission** occupies from acceptance until delivery.

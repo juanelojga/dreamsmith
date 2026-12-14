@@ -929,6 +929,99 @@ def decide_commission(
     }
 
 
+TRIP_AP = 2
+
+
+def supply_status(world: sqlite3.Row, pearls: int) -> dict[str, str]:
+    if world["day"] == 1:
+        return {}
+    daytime = "night" if world["phase"] == "night" else "open"
+    status = {"stall": daytime, "route": daytime, "bundle": "open"}
+    if daytime == "open" and world["ap"] < TRIP_AP:
+        status["route"] = "lowAP"
+    if world["bundle_claimed"]:
+        status["bundle"] = "claimed"
+    elif world["gold"]:
+        status["bundle"] = "needsZeroGold"
+    if world["market_open"]:
+        status["barter"] = "traded" if world["traded"] else daytime
+        if status["barter"] == "open" and not pearls:
+            status["barter"] = "needsPearl"
+    if world["tree_stage"] != "locked":
+        status["Tree takes root"] = "granted"
+    if world["tree_stage"] == "blooming":
+        status["Tree blooms"] = "granted"
+    return status
+
+
+def item_sources(
+    key: str, ingredient: dict[str, Any], routes: dict[str, Any], status: dict[str, str]
+) -> list[dict[str, str]]:
+    origin = ingredient["source"]
+    if key == "ECH":
+        return [{"id": "barter", "status": status.get("barter", "locked")}]
+    if ingredient["price"] is None:
+        return [{"id": "tree", "status": status.get(origin, "locked")}]
+    sources = [{"id": "stall", "status": status.get("stall", "locked")}]
+    for route, row in routes.items():
+        if key == row["guarantee"] or key in row["bonuses"]:
+            sources.append({"id": route, "status": status.get("route", "locked")})
+    if origin == "Common":
+        sources.append({"id": "bundle", "status": status.get("bundle", "locked")})
+    return sources
+
+
+@trick.handler("supplies")
+def supplies() -> Result:
+    with trick.db() as conn:
+        world = conn.execute(
+            """SELECT w.*, p.revision, c.tree_stage, c.traded, d.bundle_claimed
+               FROM profile p JOIN worlds w ON w.id=p.current_run
+               JOIN cycles c ON (c.run,c.cycle)=(w.id,w.cycle)
+               JOIN days d ON (d.run,d.day)=(w.id,w.day)
+               WHERE p.id=1 AND w.status='active'"""
+        ).fetchone()
+        if world is None:
+            raise Fail("Start or continue a world first.")
+        catalog = load_catalog(world["content_version"])
+        stock = dict(conn.execute("SELECT item, quantity FROM stock WHERE run=?", (world["id"],)))
+        items = catalog["ingredients"]
+        status = supply_status(world, stock.get("PEA", 0))
+        reserve = (
+            ("MOO", "BUD", "IDE", "OCE", "KTE", "PEA", "LAU")
+            if world["tree_stage"] == "blooming"
+            else ()
+        )
+        return {
+            "revision": world["revision"],
+            "items": [
+                {
+                    "id": key,
+                    **ingredient,
+                    "available": stock.get(key, 0) > 0,
+                    "sources": item_sources(key, ingredient, catalog["routes"], status),
+                }
+                for key, ingredient in items.items()
+            ],
+            "stock": [{"item": key, "quantity": stock.get(key, 0)} for key in items],
+            "routes": [
+                {
+                    "id": route,
+                    "name": row["name"],
+                    "guarantee": row["guarantee"],
+                    "bonuses": row["bonuses"],
+                    "apCost": TRIP_AP,
+                }
+                for route, row in catalog["routes"].items()
+            ]
+            if "route" in status
+            else [],
+            "bundleAvailable": status.get("bundle") == "open",
+            "barterAvailable": status.get("barter") == "open",
+            "reserve": [{"item": key, "quantity": 1} for key in reserve],
+        }
+
+
 # pana:handlers (npm run trick:add inserts new handlers above this line)
 
 

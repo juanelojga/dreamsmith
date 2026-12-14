@@ -30,16 +30,7 @@
   const tiers = { R: 'Routine', P: 'Personal', L: 'Luxury', X: 'Experimental' };
   let width = $state(0);
   let comparison = $derived(terms.dream ? 'Target and woven traits' : 'Target traits');
-  const traits = [
-    'Serenity',
-    'Wonder',
-    'Nostalgia',
-    'Adventure',
-    'Imagination',
-    'Mystery',
-    'Stability',
-  ];
-  const layers = ['Foundation', 'Landscape', 'Emotion', 'Narrative', 'Awakening'];
+  import { traits, layers } from './lib/traits';
   let next = $derived(
     save.draft?.order === letter.id && save.draft.slots
       ? save.draft.slots.split(',').indexOf('-')

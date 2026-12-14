@@ -206,6 +206,40 @@ export interface CommissionReply extends Result {
   trustDelta: number | null;
 }
 
+export type SupplyStatus =
+  | 'open'
+  | 'locked'
+  | 'night'
+  | 'lowAP'
+  | 'needsZeroGold'
+  | 'claimed'
+  | 'needsPearl'
+  | 'traded'
+  | 'granted';
+
+export interface Ingredient {
+  id: string;
+  name: string;
+  family: string;
+  traits: number[];
+  price: number | null;
+  motif: string;
+  domain: string;
+  source: string;
+  available: boolean;
+  sources: { id: string; status: SupplyStatus }[];
+}
+
+export interface SuppliesReply extends Result {
+  revision: number;
+  items: Ingredient[];
+  stock: { item: string; quantity: number }[];
+  routes: { id: string; name: string; guarantee: string; bonuses: string[]; apCost: number }[];
+  bundleAvailable: boolean;
+  barterAvailable: boolean;
+  reserve: { item: string; quantity: number }[];
+}
+
 // pana:types (npm run trick:add inserts reply types above this line)
 
 export class HandlerError extends Error {}
@@ -232,6 +266,7 @@ export function createApi(trick: TrickSdk) {
       call(trick.query<CommissionReply>('commission', input)),
     askClue: (input: AskClue) => call(trick.sendEvent<AskClueReply>(askEvent, input)),
     decide: (input: Decision) => call(trick.sendEvent<DecideReply>(decisionEvent, input)),
+    supplies: () => call(trick.query<SuppliesReply>('supplies')),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

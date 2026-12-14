@@ -5,12 +5,22 @@
 
   import { milestones } from '../../backend/catalog-1.json';
 
-  let { save, openLetters }: { openLetters: () => void; save: WorkshopReply } = $props();
+  import type { SupplyPlace } from './Supplies.svelte';
+  let {
+    save,
+    openLetters,
+    browse,
+  }: { browse: (place: SupplyPlace) => void; openLetters: () => void; save: WorkshopReply } =
+    $props();
   let repaired = $derived(save.summary?.repaired);
   let stations = $derived([
     ['wrench-01', 'Loom', repaired ? 'Shuttle mended' : 'The shuttle needs mending'],
     ['mail-01', 'Correspondence', repaired ? 'Visitor letters' : 'Opens when the Loom is mended'],
-    ['archive-02', 'Vault', 'Ingredient jars and supplies'],
+    [
+      'archive-02',
+      'Vault',
+      repaired ? 'Ingredient jars and supplies' : 'Opens when the Loom is mended',
+    ],
     [
       'bookmark-02',
       'Grimoire',
@@ -21,8 +31,14 @@
       'Map',
       save.unlocks.includes('map') ? 'Three routes open' : 'Opens after Orion’s first reply',
     ],
+    ...(save.unlocks.includes('stall') ? [['archive-02', 'Stall', 'Prices and exchanges']] : []),
     ['clipboard', 'Ledger', 'Gold, supplies and the day’s work'],
   ]);
+  let destinationsByStation = $derived<Record<string, SupplyPlace['scene'] | undefined>>({
+    Vault: 'vault',
+    Map: save.unlocks.includes('map') ? 'map' : undefined,
+    Stall: 'stall',
+  });
   let blooming = $derived(save.unlocks.includes('blooming'));
   let rooted = $derived(save.unlocks.includes('rooted'));
   function navigate(event: KeyboardEvent) {
@@ -65,15 +81,20 @@
       {/snippet}
       {@const index = destinations.indexOf(title)}
       {@const key = save.settings.keys[index]}
-      {#if title === 'Correspondence' && repaired}
+      {@const scene = destinationsByStation[title]}
+      {#if repaired && (title === 'Correspondence' || scene)}
         <li>
           <button
             type="button"
             class="pana-list__item pana-list__item--emphasized"
-            id="letters"
-            onclick={openLetters}
+            id={key ? 'station-' + index : (scene ?? 'letters')}
+            aria-keyshortcuts={key}
+            onclick={scene ? () => browse({ scene }) : openLetters}
           >
             {@render stationLabel()}
+            {#if key}<span class="key-label" class:optional={!save.settings.labels}>
+                <span class="pana-badge">{key}</span>
+              </span>{/if}
             <span class="pana-list__end" aria-hidden="true"><Icon name="arrow-right-01" /></span>
           </button>
         </li>
@@ -100,7 +121,16 @@
         {blooming ? 'Blooming' : rooted ? 'Rooted' : 'Locked'}
       </span>
     </h3>
-    {#if !blooming}
+    {#if blooming}
+      <button
+        type="button"
+        class="pana-button pana-button--secondary"
+        id="reserve"
+        onclick={() => browse({ scene: 'vault', reserve: true })}
+      >
+        Town supplies
+      </button>
+    {:else}
       {#if !rooted}<p>
           Takes root after {milestones.rooted.deliveries} deliveries or {milestones.rooted.routes} distinct
           routes.
@@ -124,7 +154,7 @@
 </section>
 
 <style>
-  :is(h2, li):not(:hover, :focus) .optional {
+  :is(h2, li, button):not(:hover, :focus) .optional {
     visibility: hidden;
   }
   h2:focus {

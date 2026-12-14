@@ -139,3 +139,23 @@ it('applies confirmed settings when the follow-up Workshop read fails', async ()
   expect(room.view?.workshop.revision).toBe(1);
   expect(room.error).toBe('Something went wrong. Try again.');
 });
+
+it('confirms a lost Settings reply by receipt without submitting a second Event', async () => {
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  const save = api.preferences;
+  const send = vi.spyOn(api, 'preferences').mockImplementationOnce(async (input) => {
+    await save(input);
+    throw new Error('Response lost after commit');
+  });
+  const lookup = vi.spyOn(api, 'receipt');
+  const room = new Workshop(api);
+  await room.refresh();
+  room.beginSettings();
+  room.settingsDraft!.effects = 9;
+  expect(await room.saveSettings()).toBe(true);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(lookup).toHaveBeenCalledWith({ request_id: send.mock.calls[0][0].request_id });
+  expect(room.view?.workshop.settings.effects).toBe(9);
+  expect(room.view?.workshop.revision).toBe(1);
+  expect(room.spendingFrozen).toBe(false);
+});

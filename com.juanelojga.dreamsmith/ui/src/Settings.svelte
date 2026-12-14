@@ -17,6 +17,8 @@
   let resizing = false;
   let dismissedWhileSaving = false;
   let draft = $derived(room.settingsDraft);
+  let checking = $derived(!!room.pendingPreferences);
+  let needsReview = $derived(!checking && room.settingsChanged);
   let caption = $state('');
   const channels = ['music', 'effects'] as const;
 
@@ -61,7 +63,8 @@
       dismissedWhileSaving = room.savingSettings;
     }}
     onclose={() => {
-      if (!resizing && !dismissedWhileSaving && !room.savingSettings) room.settingsDraft = null;
+      if (!resizing && !dismissedWhileSaving && !room.savingSettings && !checking)
+        room.settingsDraft = null;
       dismissedWhileSaving = false;
       resizing = false;
       caption = '';
@@ -85,7 +88,7 @@
         {#if draft}
           {#key draft}
             <div class="options" style:zoom={draft.scale / 100}>
-              <div class="fields" inert={room.savingSettings}>
+              <div class="fields" inert={room.savingSettings || checking}>
                 {#each channels as channel (channel)}
                   <div class="pana-field">
                     <div class="pana-field__labels">
@@ -172,35 +175,43 @@
                 <SettingsError
                   message={room.settingsError || 'The Workshop changed. Review it and try again.'}
                 />
-                <div class="sample">
-                  <button
-                    class="pana-button pana-button--secondary"
-                    type="button"
-                    onclick={() => review(false)}
-                  >
-                    Load saved
-                  </button>
-                  {#if room.settingsChanged}
+                {#if !checking}
+                  <div class="sample">
                     <button
                       class="pana-button pana-button--secondary"
                       type="button"
-                      onclick={() => review(true)}
+                      onclick={() => review(false)}
                     >
-                      Review edits
+                      Load saved
                     </button>
-                  {/if}
-                </div>
+                    {#if room.settingsChanged}
+                      <button
+                        class="pana-button pana-button--secondary"
+                        type="button"
+                        onclick={() => review(true)}
+                      >
+                        Review edits
+                      </button>
+                    {/if}
+                  </div>
+                {/if}
               {/if}
               <div class="pana-bottom-sheet__footer">
                 <button
                   class="pana-button pana-button--primary"
                   type="button"
                   aria-busy={room.savingSettings}
-                  aria-disabled={room.savingSettings || room.settingsChanged}
-                  disabled={room.settingsChanged && !room.savingSettings}
+                  aria-disabled={room.savingSettings || needsReview}
+                  disabled={needsReview && !room.savingSettings}
                   onclick={done}
                 >
-                  {room.savingSettings ? 'Saving…' : room.settingsError ? 'Try again' : 'Done'}
+                  {room.savingSettings
+                    ? 'Saving…'
+                    : checking
+                      ? 'Check again'
+                      : room.settingsError
+                        ? 'Try again'
+                        : 'Done'}
                 </button>
               </div>
             </div>

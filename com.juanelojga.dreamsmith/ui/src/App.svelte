@@ -7,12 +7,14 @@
   import { Workshop } from './lib/workshop.svelte';
   import Stations from './Stations.svelte';
   import Somnara from './Somnara.svelte';
+  import Recovery from './Recovery.svelte';
   import Checkpoint from './Checkpoint.svelte';
 
   let { api }: { api: Api } = $props();
   // The SDK belongs to this page for its lifetime.
   // svelte-ignore state_referenced_locally
   const room = new Workshop(api);
+  export const submit = room.submit.bind(room);
   onMount(() => room.watch());
   let save = $derived(room.view?.workshop);
   let summary = $derived(save?.summary);
@@ -27,6 +29,7 @@
 </script>
 
 <div class="workshop" class:still style:zoom={(save?.settings.scale ?? 100) / 100}>
+  {#if !room.pendingPreferences}<Recovery {room} />{/if}
   {#if room.error}
     <div class="pana-banner-frame" role="alert">
       <div class="pana-banner pana-banner--error">
@@ -113,7 +116,7 @@
             type="button"
             class="pana-button pana-button--secondary"
             data-sheet-open="settings"
-            disabled={room.savingSettings}
+            disabled={room.savingSettings || (!room.pendingPreferences && room.spendingFrozen)}
             onclick={() => {
               savedSettings = false;
               if (!room.settingsDraft) room.beginSettings();
@@ -121,7 +124,10 @@
           >
             <Icon name="settings-01" /> Settings
           </button>
-          {#if savedSettings}<p role="status">Settings saved.</p>{/if}
+          {#if savedSettings}<p role="status">Settings saved.</p>
+          {:else if room.pendingPreferences && !room.savingSettings}
+            <p role="status">Open Settings to check the pending save.</p>
+          {/if}
         </div>
       {/if}
     </div>

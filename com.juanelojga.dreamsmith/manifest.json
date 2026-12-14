@@ -22,6 +22,11 @@
   },
   "queries": {
     "overview": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },
-    "workshop": { "params": {}, "handler": "scripts/run.sh", "returns": "object" }
+    "workshop": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },
+    "receipt": {
+      "params": { "request_id": "string" },
+      "handler": "scripts/run.sh",
+      "returns": "object"
+    }
   }
 }

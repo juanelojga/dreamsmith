@@ -1,3 +1,4 @@
+import weave from '../../tests/weave.json';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import App from './App.svelte';
@@ -216,4 +217,53 @@ it('returns focus to the editor after reviewing changes from chat', async () => 
   review.focus();
   await fireEvent.click(review);
   expect(document.activeElement).toBe(screen.getByRole('slider', { name: 'Music' }));
+});
+
+it('keeps all five choices through Check again and shows the dream beside the live balance', async () => {
+  save(resume, 1);
+  const { component, unmount } = open();
+  await screen.findByText(/120 G/);
+  let loseReply!: (reason: Error) => void;
+  const first = new Promise<never>((_, reject) => {
+    loseReply = reject;
+  });
+  const send = vi.fn().mockReturnValueOnce(first).mockRejectedValue(new Error('Lost reply'));
+  const pending = component.submit(
+    'weave',
+    { request_id: 'Weave-7', revision: 19, order: '1ORI', slots: weave.dream.slots },
+    send,
+  );
+  expect((await screen.findByLabelText('Saving')).getAttribute('aria-busy')).toBe('true');
+  loseReply(new Error('Lost reply'));
+  expect((await screen.findByLabelText('Checking your receipt')).getAttribute('aria-busy')).toBe(
+    'true',
+  );
+  await pending;
+  const banner = await screen.findByRole('alert');
+  for (const ingredient of [
+    'Forgotten Melody',
+    'Moonlight Fragment',
+    'Bottled Laughter',
+    'Ocean Whisper',
+    'Silent Pearl',
+  ])
+    expect(banner.textContent).toContain(ingredient);
+  localStorage.setItem(
+    'mock-' + id,
+    JSON.stringify({
+      count: 2,
+      workshop: { ...resume, revision: 21, summary: { ...resume.summary, gold: 102 } },
+      receipts: { 'Weave-7': { event: 'weave', result: { ...weave, revision: 20 } } },
+    }),
+  );
+  await fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+  expect(await screen.findByText(/92% match/)).toBeTruthy();
+  expect(await screen.findByText(/102 G/)).toBeTruthy();
+  expect(screen.queryByText(/120 G/)).toBeNull();
+  expect(send).toHaveBeenCalledTimes(2);
+  unmount();
+  open();
+  await screen.findByText(/102 G/);
+  expect(screen.queryByText(/92% match/)).toBeNull();
+  expect(send).toHaveBeenCalledTimes(2);
 });

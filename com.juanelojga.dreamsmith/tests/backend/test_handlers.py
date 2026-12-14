@@ -15,6 +15,8 @@ from typing import Any
 from saves import (
     BOOK,
     FIRST,
+    MEND,
+    MENDED,
     OPENING,
     PREFERENCES,
     QUIET,
@@ -295,6 +297,48 @@ class Handlers(unittest.TestCase):
         self.assertEqual(self.run_handler("EVENT", "new_game", **request), expected)
         self.assertEqual(self.run_handler("EVENT", "new_game", **START), FIRST)
         self.assertEqual(self.run_handler("QUERY", "workshop")["summary"], expected["summary"])
+
+    def test_repair_loom_replies(self) -> None:
+        cases: list[tuple[dict[str, object], str]] = [
+            ({}, "Missing request_id."),
+            ({"request_id": 1}, "request_id must be text."),
+            ({"request_id": "x"}, "Missing revision."),
+            ({"request_id": "x", "revision": True}, "revision must be a whole number."),
+            ({"request_id": " ", "revision": 1}, "A request ID is required."),
+            ({"request_id": "x", "revision": 0}, "Start or continue a world first."),
+        ]
+        for fields, message in cases:
+            self.assertEqual(
+                self.run_handler("EVENT", "repair_loom", **fields), {"ok": False, "error": message}
+            )
+
+        self.run_handler("EVENT", "new_game", **START)
+        before = self.run_handler("QUERY", "workshop")
+        with interrupt_receipt(self.data):
+            self.assertEqual(
+                self.run_handler("EVENT", "repair_loom", **MEND),
+                {"ok": False, "error": "Something went wrong. Try again."},
+            )
+        self.assertEqual(self.run_handler("QUERY", "workshop"), before)
+        self.assertFalse(self.run_handler("QUERY", "receipt", request_id="mend")["found"])
+        self.assertEqual(self.run_handler("EVENT", "repair_loom", **MEND), MENDED)
+        after = self.run_handler("QUERY", "workshop")
+        self.assertEqual(after["letters"], [MENDED["letter"]])
+        for request_id, revision, message in [
+            ("mend", 0, "This request was already used for a different action."),
+            ("other", 1, "The Workshop changed. Review it and try again."),
+            ("other", 2, "That step is already complete or unavailable."),
+        ]:
+            self.assertEqual(
+                self.run_handler("EVENT", "repair_loom", request_id=request_id, revision=revision),
+                {"ok": False, "error": message},
+            )
+        self.assertEqual(self.run_handler("QUERY", "workshop"), after)
+        self.assertEqual(
+            self.run_handler("QUERY", "receipt", request_id="mend"),
+            {"ok": True, "revision": 2, "found": True, "event": "repair_loom", "result": MENDED},
+        )
+        self.assertEqual(self.run_handler("EVENT", "repair_loom", **MEND), MENDED)
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 

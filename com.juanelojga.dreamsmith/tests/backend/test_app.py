@@ -13,6 +13,8 @@ from pana_trick import Trick
 from saves import (
     BOOK,
     FIRST,
+    MEND,
+    MENDED,
     OPENING,
     PREFERENCES,
     QUIET,
@@ -307,6 +309,93 @@ class NewGameTest(unittest.TestCase):
                 ],
                 page,
             )
+
+
+class RepairLoomTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.data = Path(tmp.name)
+
+    def test_first_stitch_reveals_one_available_letter_without_spending(self) -> None:
+        trick.call("new_game", app_support=self.data, payload=START)
+        before = trick.call("workshop", app_support=self.data)
+        self.assertEqual(before["unlocks"], [])
+        self.assertEqual(before["letters"], [])
+        self.assertEqual(trick.call("repair_loom", app_support=self.data, payload=MEND), MENDED)
+        self.assertEqual(
+            trick.call("workshop", app_support=self.data),
+            {
+                **before,
+                "revision": 2,
+                "summary": MENDED["summary"],
+                "letters": [MENDED["letter"]],
+                "unlocks": ["loom", "correspondence"],
+                "nextStep": "Read Orion's letter.",
+            },
+        )
+        self.assertEqual(trick.call("overview", app_support=self.data), {"ok": True, "count": 0})
+
+    def test_identity_then_revision_then_workshop_then_one_repair_per_run(self) -> None:
+        def mend(**fields: object) -> object:
+            return trick.call("repair_loom", app_support=self.data, payload={**MEND, **fields})
+
+        self.assertEqual(mend(request_id=" "), {"ok": False, "error": "A request ID is required."})
+        self.assertEqual(
+            mend(), {"ok": False, "error": "The Workshop changed. Review it and try again."}
+        )
+        self.assertEqual(
+            mend(revision=0), {"ok": False, "error": "Start or continue a world first."}
+        )
+        trick.call("new_game", app_support=self.data, payload=START)
+        self.assertEqual(mend(), MENDED)
+        before = trick.call("workshop", app_support=self.data)
+        cases: list[tuple[dict[str, object], str]] = [
+            ({"request_id": "first"}, "This request was already used for a different action."),
+            ({"revision": 0}, "This request was already used for a different action."),
+            ({"request_id": "again"}, "The Workshop changed. Review it and try again."),
+            (
+                {"request_id": "again", "revision": 2},
+                "That step is already complete or unavailable.",
+            ),
+        ]
+        for fields, message in cases:
+            self.assertEqual(mend(**fields), {"ok": False, "error": message})
+            self.assertEqual(trick.call("workshop", app_support=self.data), before)
+        trick.call(
+            "new_game",
+            app_support=self.data,
+            payload={
+                "request_id": "restart",
+                "revision": 2,
+                "replace": True,
+            },
+        )
+        self.assertEqual(mend(), MENDED)
+        self.assertEqual(trick.call("workshop", app_support=self.data)["letters"], [])
+        self.assertEqual(
+            mend(request_id="new", revision=3),
+            {
+                **MENDED,
+                "request_id": "new",
+                "revision": 4,
+                "summary": {**MENDED["summary"], "run": 2},
+            },
+        )
+
+    def test_interrupted_stitch_leaves_no_letter_grant_or_receipt(self) -> None:
+        trick.call("new_game", app_support=self.data, payload=START)
+        before = trick.call("workshop", app_support=self.data)
+        with interrupt_receipt(self.data), redirect_stderr(StringIO()):
+            self.assertEqual(
+                trick.call("repair_loom", app_support=self.data, payload=MEND),
+                {"ok": False, "error": "Something went wrong. Try again."},
+            )
+        self.assertEqual(trick.call("workshop", app_support=self.data), before)
+        self.assertFalse(
+            trick.call("receipt", app_support=self.data, params={"request_id": "mend"})["found"]
+        )
+        self.assertEqual(trick.call("repair_loom", app_support=self.data, payload=MEND), MENDED)
 
 
 class BookTest(unittest.TestCase):

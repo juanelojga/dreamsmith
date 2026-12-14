@@ -42,6 +42,8 @@
           {#if state.phase === 'confirmed'}
             {#if state.event === 'new_game'}
               Workshop started
+            {:else if state.event === 'repair_loom'}
+              Loom mended
             {:else}
               {result?.dream ? 'Dream woven' : 'Save confirmed'}
             {/if}
@@ -55,6 +57,10 @@
         </div>
         {#if 'message' in state}
           <div class="pana-banner__description">{state.message}</div>
+        {:else if state.phase === 'confirmed' && state.event === 'repair_loom' && result?.letter}
+          <div class="pana-banner__description">
+            The gold stitch revealed Orion’s letter in the Grimoire.
+          </div>
         {:else if result?.run}
           <div class="pana-banner__description">Workshop {result.run} · First morning</div>
         {:else if result?.dream}

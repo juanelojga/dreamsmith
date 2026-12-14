@@ -514,9 +514,17 @@ def commit_event(
                 raise Fail("This request was already used for a different action.")
             result: dict[str, object] = json.loads(receipt["result"])
             return result
-        profile = conn.execute("SELECT * FROM profile WHERE id=1").fetchone()
+        profile = conn.execute(
+            """SELECT p.*, w.day, w.phase, w.repaired FROM profile p
+               LEFT JOIN worlds w ON w.id=p.current_run AND w.status='active' WHERE p.id=1"""
+        ).fetchone()
         if profile["revision"] != revision:
             raise Fail("The Workshop changed. Review it and try again.")
+        if event not in ("new_game", "preferences"):
+            if profile["day"] is None:
+                raise Fail("Start or continue a world first.")
+            if not profile["repaired"] and event not in ("repair_loom", "save_draft"):
+                raise Fail("That part of the Workshop is still locked.")
         outcome = apply(conn, profile, fields)
         conn.execute("UPDATE profile SET revision=revision+1 WHERE id=1")
         result = {"ok": True, "request_id": request_id, "revision": revision + 1, **outcome}
@@ -717,6 +725,39 @@ def start_workshop(
         "draft": current["draft"],
         "run": run,
         "changes": {"gold": 0, "ap": 6, "stock": stock, "discoveries": [], "trust": 0},
+    }
+
+
+@trick.handler("repair_loom")
+def repair_loom() -> Result:
+    request_id = trick.payload("request_id")
+    revision = trick.payload("revision", int)
+    return commit_event("repair_loom", request_id, revision, {}, mend_loom)
+
+
+def mend_loom(
+    conn: sqlite3.Connection, profile: sqlite3.Row, _fields: dict[str, Any]
+) -> dict[str, object]:
+    run = profile["current_run"]
+    if profile["repaired"] or profile["day"] != 1:
+        raise Fail("That step is already complete or unavailable.")
+    if profile["phase"] != "morning":
+        raise Fail("You cannot do that in this part of the day.")
+    conn.execute("UPDATE worlds SET repaired=1 WHERE id=?", (run,))
+    conn.execute("INSERT INTO discoveries(run,id,day,source) VALUES (?,'L01',1,'repair')", (run,))
+    conn.execute(
+        """INSERT INTO commissions(run,id,visitor,due_day,status,late)
+           VALUES (?,'1ORI','ORI',1,'available',0)""",
+        (run,),
+    )
+    current = resume(conn, run)
+    letters = current["letters"]
+    if not isinstance(letters, list) or len(letters) != 1:
+        raise Fail(GENERIC_ERROR)
+    return {
+        "summary": current["summary"],
+        "changes": {"gold": 0, "ap": 0, "stock": [], "discoveries": ["L01"], "trust": 0},
+        "letter": letters[0],
     }
 
 

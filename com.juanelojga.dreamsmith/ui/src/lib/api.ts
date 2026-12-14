@@ -47,6 +47,7 @@ export type Settings = {
 
 export type Preferences = Settings & { request_id: string; revision: number };
 
+export type RepairLoom = { request_id: string; revision: number };
 export type NewGame = { request_id: string; revision: number; replace: boolean };
 
 interface WorkshopEvent extends Result {
@@ -66,6 +67,11 @@ export interface NewGameReply extends WorkshopEvent {
   summary: Summary;
   run: number;
   draft: Draft;
+}
+
+export interface RepairLoomReply extends WorkshopEvent {
+  summary: Summary;
+  letter: Letter;
 }
 
 export interface PreferencesReply extends WorkshopEvent {
@@ -151,6 +157,7 @@ export interface EventResult extends Result {
   request_id: string;
   revision: number;
   run?: number;
+  letter?: Letter;
   settings?: Settings;
   dream?: { id: number; slots: string; match: number };
   changes?: { gold: number; ap: number };
@@ -182,6 +189,7 @@ export function createApi(trick: TrickSdk) {
     book: (input: { entry: string }) => call(trick.query<BookReply>('book', input)),
     receipt: (input: { request_id: string }) => call(trick.query<ReceiptReply>('receipt', input)),
     newGame: (input: NewGame) => call(trick.sendEvent<NewGameReply>('new_game', input)),
+    repairLoom: (input: RepairLoom) => call(trick.sendEvent<RepairLoomReply>('repair_loom', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

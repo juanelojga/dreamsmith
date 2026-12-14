@@ -13,6 +13,16 @@ export function toast(message: string, options: Omit<PanaToastOptions, 'message'
   console.info('[toast]', message);
 }
 
+export interface PanaDragOptions {
+  itemSelector: string;
+  getId(el: HTMLElement): string;
+  lists(): { id: string; el: HTMLElement }[];
+  itemsIn(id: string): HTMLElement[];
+  onMove(id: string, target: { list: string } | null): void;
+  onDrop(): void;
+  onCancel(): void;
+}
+
 type Attachable = {
   attach?: (el: Element, ...args: never[]) => void;
   bind?: (el: Element) => void;
@@ -32,6 +42,9 @@ export function pana(
   node: HTMLElement,
   [name, ...args]: [keyof Window & `Pana${string}`, ...unknown[]],
 ) {
+  // Drag takes the delegation root in its options and owns window listeners until destroyed.
+  if (name === 'PanaDrag')
+    return window.PanaDrag?.attach({ ...(args[0] as PanaDragOptions), root: node });
   const api = window[name] as Attachable | undefined;
   const fn = api?.attach ?? api?.bind;
   if (typeof fn === 'function')

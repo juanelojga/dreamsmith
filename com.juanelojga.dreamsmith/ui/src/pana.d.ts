@@ -8,6 +8,11 @@ interface PanaToastOptions {
 }
 
 interface Window {
+  PanaDrag?: {
+    attach(options: import('./lib/design').PanaDragOptions & { root: HTMLElement }): {
+      destroy(): void;
+    };
+  };
   PanaToast?: { show(options: PanaToastOptions): { dismiss(): void; el: HTMLElement } };
   PanaIcons?: { svg(name: string, cls?: string): string; names: string[] };
   PanaHaptics?: { press(): void };

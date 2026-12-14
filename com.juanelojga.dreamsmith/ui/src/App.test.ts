@@ -125,7 +125,7 @@ beforeAll(async () => {
     this.dispatchEvent(new Event('close'));
   };
   const controls = import.meta.glob(
-    '../../../vendor/pana-design-system/design/components/{dialog,alertdialog,bottomsheet,slider,textinput}/*.js',
+    '../../../vendor/pana-design-system/design/components/{dialog,alertdialog,bottomsheet,slider,textinput,drag}/*.js',
   );
   await Promise.all(Object.values(controls).map((load) => load()));
 });
@@ -403,4 +403,59 @@ it('invalidates an open review when chat changes the Workshop', async () => {
   screen.getByRole<HTMLDialogElement>('alertdialog').close();
   await fireEvent.click(screen.getByRole('button', { name: 'New game' }));
   expect(screen.getByRole('alertdialog').textContent).toContain('Day 2');
+});
+
+it('selects shuttle then ring and shows the saved stitch and Orion on Continue', async () => {
+  const api = createApi(Trick({ id }));
+  await api.newGame({ request_id: 'first', revision: 0, replace: false });
+  render(App, { api });
+  await fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'First morning' })),
+  );
+  const shuttle = screen.getByRole('button', { name: 'Shuttle' });
+  const ring = screen.getByRole('button', { name: 'Ring' });
+  await fireEvent.click(ring);
+  expect(screen.queryByText('A peaceful voyage among stars')).toBeNull();
+  await fireEvent.click(shuttle);
+  expect(shuttle.getAttribute('aria-pressed')).toBe('true');
+  await fireEvent.click(ring);
+  await screen.findByText('A peaceful voyage among stars');
+  expect(screen.getByText(/soft click/i)).toBeTruthy();
+  expect(screen.getByText(/120 G · 6 of 6 AP/)).toBeTruthy();
+  cleanup();
+  open();
+  await fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+  expect(screen.queryByRole('button', { name: 'Shuttle' })).toBeNull();
+  expect(screen.getByRole('img', { name: /gold stitch/i })).toBeTruthy();
+  expect(screen.getByText('A peaceful voyage among stars')).toBeTruthy();
+  expect(screen.getByText('available')).toBeTruthy();
+});
+
+it('returns a missed shuttle without an Event, then lets a drag reach the ring', async () => {
+  const sdk = Trick({ id });
+  const api = createApi(sdk);
+  await api.newGame({ request_id: 'first', revision: 0, replace: false });
+  const events = vi.spyOn(sdk, 'sendEvent');
+  render(App, { api });
+  await fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+  const shuttle = screen.getByRole('button', { name: 'Shuttle' });
+  const ring = screen.getByRole('button', { name: 'Ring' });
+  // jsdom has no layout. Give PanaDrag a drop zone in viewport coordinates.
+  vi.spyOn(ring, 'getBoundingClientRect').mockReturnValue(new DOMRect(200, 60, 60, 60));
+  async function drag(clientX: number) {
+    await fireEvent.pointerDown(shuttle, { button: 0, pointerId: 1, clientX: 20, clientY: 90 });
+    await fireEvent.pointerMove(window, { pointerId: 1, clientX, clientY: 90 });
+    await fireEvent.pointerUp(window, { pointerId: 1, clientX, clientY: 90 });
+  }
+  await drag(140);
+  expect(events).not.toHaveBeenCalled();
+  expect(screen.getByText(/try again/i)).toBeTruthy();
+  expect(shuttle.style.display).not.toBe('none');
+  await drag(230);
+  await screen.findByText('A peaceful voyage among stars');
+  expect(events).toHaveBeenCalledExactlyOnceWith('repair_loom', {
+    request_id: expect.any(String),
+    revision: 1,
+  });
 });

@@ -196,6 +196,19 @@ export class Workshop {
     );
   }
 
+  async repairLoom(reviewed: WorkshopReply) {
+    if (this.spendingFrozen || !reviewed.summary || reviewed.summary.repaired) return;
+    if (reviewed.revision !== this.view?.workshop.revision) {
+      this.recovery = { phase: 'failed', message: STALE };
+      return;
+    }
+    await this.submit(
+      'repair_loom',
+      { request_id: crypto.randomUUID(), revision: reviewed.revision },
+      this.api.repairLoom,
+    );
+  }
+
   beginSettings(keepEdits = false) {
     const current = this.view?.workshop;
     if (!current || this.savingSettings || this.pendingPreferences) return;

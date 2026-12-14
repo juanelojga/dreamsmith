@@ -1,3 +1,4 @@
+import mended from '../../../tests/repair-loom.json';
 import first from '../../../tests/new-game.json';
 import quiet from '../../../tests/preferences.json';
 import book from '../../../tests/book.json';
@@ -313,5 +314,60 @@ describe('New game through the Mock SDK', () => {
     });
     expect(await api.overview()).toBe(1);
     expect((await api.book({ entry: '1' })).entry).toEqual(book[0]);
+  });
+});
+
+describe('Loom repair through the Mock SDK', () => {
+  afterEach(() => localStorage.clear());
+  const sdk = Trick({ id: 'com.juanelojga.dreamsmith' });
+  const api = createApi(sdk);
+  const mend = { request_id: 'mend', revision: 1 };
+
+  it('reveals the same free Commission and replays only the original repair', async () => {
+    await api.newGame({ request_id: 'first', revision: 0, replace: false });
+    const before = await api.workshop();
+    expect(await api.repairLoom(mend)).toEqual(mended);
+    expect(await api.workshop()).toEqual({
+      ...before,
+      revision: 2,
+      summary: mended.summary,
+      letters: [mended.letter],
+      nextStep: "Read Orion's letter.",
+      unlocks: ['loom', 'correspondence'],
+    });
+    await api.newGame({ request_id: 'restart', revision: 2, replace: true });
+    expect(await api.repairLoom(mend)).toEqual(mended);
+    expect(await api.receipt({ request_id: 'mend' })).toEqual({
+      ok: true,
+      revision: 3,
+      found: true,
+      event: 'repair_loom',
+      result: mended,
+    });
+    expect((await api.workshop()).letters).toEqual([]);
+  });
+
+  it('rejects malformed, stale and repeated repairs without changing the Workshop', async () => {
+    await expect(api.repairLoom({ ...mend, revision: 0 })).rejects.toThrow(
+      'Start or continue a world first.',
+    );
+    await api.newGame({ request_id: 'first', revision: 0, replace: false });
+    await api.repairLoom(mend);
+    const after = await api.workshop();
+    for (const [fields, error] of [
+      [{ request_id: undefined }, 'Missing request_id.'],
+      [{ revision: true }, 'revision must be a whole number.'],
+      [{ request_id: ' ' }, 'A request ID is required.'],
+      [{ revision: 0 }, 'This request was already used for a different action.'],
+      [{ request_id: 'second' }, 'The Workshop changed. Review it and try again.'],
+      [{ request_id: 'second', revision: 2 }, 'That step is already complete or unavailable.'],
+    ] as const) {
+      expect(await sdk.sendEvent('repair_loom', { ...mend, ...fields })).toEqual({
+        ok: false,
+        error,
+      });
+    }
+    expect(await api.workshop()).toEqual(after);
+    expect((await api.receipt({ request_id: 'second' })).found).toBe(false);
   });
 });

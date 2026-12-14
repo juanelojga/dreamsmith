@@ -44,11 +44,14 @@
     lastStart = request_id;
     if (room.selection !== null) return;
     opened = run;
-    void tick().then(() => {
-      if (document.activeElement === document.body)
-        document.querySelector<HTMLElement>('#checkpoint h2')?.focus();
-    });
+    void focusCheckpoint();
   });
+
+  async function focusCheckpoint() {
+    await tick();
+    if (document.activeElement === document.body || document.activeElement?.id === 'resume')
+      document.querySelector<HTMLElement>('#checkpoint h2')?.focus();
+  }
 
   function resume(run: number) {
     if (!inside && dismissed !== chapter) {
@@ -56,6 +59,7 @@
       if (draft?.scene === '30') return navigate(0);
     }
     opened = inside ? null : run;
+    if (opened && checkpoint?.scene === '02') void focusCheckpoint();
   }
 
   interface Place {
@@ -131,7 +135,7 @@
   {:else}
     <div class="panes" class:opening={!save}>
       <div class="title-page">
-        <Somnara />
+        {#if !inside || checkpoint?.scene !== '02'}<Somnara />{/if}
         {#if !save}
           {#if !room.error}
             <div role="status" class="opening-status">
@@ -159,9 +163,16 @@
               <h1 tabindex="-1">Day {summary.day} · {summary.phase}</h1>
               <p>Cycle {summary.cycle} · {summary.gold} G · {summary.ap} of 6 AP</p>
               <p>{save.nextStep}</p>
+              <div id="checkpoint" hidden={!inside}>
+                {#if inside}
+                  <Checkpoint draft={checkpoint} {save} {room} />
+                {/if}
+              </div>
               <button
                 type="button"
-                class="pana-button pana-button--primary"
+                class="pana-button"
+                class:pana-button--primary={!inside}
+                class:pana-button--secondary={!!inside}
                 aria-expanded={!!inside}
                 aria-controls="checkpoint"
                 id="resume"
@@ -169,11 +180,6 @@
               >
                 {inside ? 'Return to title' : 'Continue'}
               </button>
-              <div id="checkpoint" hidden={!inside}>
-                {#if inside}
-                  <Checkpoint draft={checkpoint} letters={save.letters} />
-                {/if}
-              </div>
             </div>
           {:else}
             <div class="pana-empty-state">

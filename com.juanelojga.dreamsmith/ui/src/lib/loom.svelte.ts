@@ -23,6 +23,7 @@ export class Loom {
     private api: Api,
     save: WorkshopReply,
     private refresh: () => void,
+    private changed: (item?: string) => void,
   ) {
     this.revision = save.revision;
     this.slots = save.draft?.slots || '-,-,-,-,-';
@@ -31,9 +32,10 @@ export class Loom {
       (save.draft?.slots ? '' : (save.letters.find((l) => l.status === 'accepted')?.id ?? ''));
   }
 
-  edit(slots: string) {
+  edit(slots: string, item?: string) {
     if (this.slots !== slots) this.history.push(this.slots);
     this.slots = slots;
+    this.changed(item);
     return this.compare();
   }
 
@@ -41,6 +43,7 @@ export class Loom {
     const previous = this.history.pop();
     if (previous) {
       this.slots = previous;
+      this.changed();
       return this.compare();
     }
   }
@@ -51,6 +54,12 @@ export class Loom {
     this.error = '';
     this.trial = null;
     this.loading = false;
+  }
+
+  chooseOrder(save: WorkshopReply, order: string) {
+    const preview = this.select(save, order);
+    this.changed();
+    return preview;
   }
 
   select(save: WorkshopReply, order = this.order) {

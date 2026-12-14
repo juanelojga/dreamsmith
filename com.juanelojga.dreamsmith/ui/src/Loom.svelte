@@ -80,7 +80,7 @@
     if (swapping) updated[active] = ids[i];
     if (origin) placed = true;
     reset();
-    void loom.edit(updated.join(','));
+    void loom.edit(updated.join(','), item === '-' ? '' : item);
     void focusSocket(i);
   }
   function choose(i: number) {
@@ -101,7 +101,14 @@
     reset();
   }
   function escape(event: KeyboardEvent) {
-    if (event.key === 'Escape' && (active >= 0 || origin)) cancel();
+    if (
+      event.key === 'Escape' &&
+      (active >= 0 || origin) &&
+      !document.querySelector('dialog[open]')
+    ) {
+      event.preventDefault();
+      cancel();
+    }
   }
 </script>
 
@@ -123,7 +130,7 @@
               checked={choice.id === loom.order}
               onchange={() => {
                 reset();
-                void loom.select(save, choice.id);
+                void loom.chooseOrder(save, choice.id);
               }}
             />
             <span class="pana-radio-list__content">
@@ -201,7 +208,9 @@
         </button>
       </div>
     {:else}
-      <p class="hint">Choose a socket to edit or swap. This draft stays here until reload.</p>
+      <p class="hint">
+        Choose a socket to edit or swap. Edits save automatically. Ingredients stay in the Vault.
+      </p>
     {/if}
     <ul
       class="pana-list pana-list--wrap pana-list--divided"

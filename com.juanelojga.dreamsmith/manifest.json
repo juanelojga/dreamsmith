@@ -39,6 +39,18 @@
         "choice": "string"
       },
       "handler": "scripts/run.sh"
+    },
+    "save_draft": {
+      "schema": {
+        "request_id": "string",
+        "revision": "integer",
+        "scene": "string",
+        "selection": "string",
+        "order": "string",
+        "slots": "string",
+        "tree": "string"
+      },
+      "handler": "scripts/run.sh"
     }
   },
   "queries": {

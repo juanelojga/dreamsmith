@@ -95,13 +95,15 @@ it.each([19, 20])(
   'does not retry a miss at revision %i after a newer save arrives',
   async (revision) => {
     const { store, submit, lookup, sendEvent, update } = await session();
-    store.edits = { ...resume.draft, slots: fields.slots };
+    // This review was submitted before the next local edit.
     lookup.mockImplementationOnce(async () => {
       update(20, 80);
       if (revision === 19) await store.refresh();
       return { ...miss, revision };
     });
-    await submit();
+    const pending = submit();
+    store.edits = { ...resume.draft, slots: fields.slots };
+    await pending;
     expect(store.recovery).toMatchObject({
       phase: 'failed',
       message: 'The Workshop changed. Review it and try again.',

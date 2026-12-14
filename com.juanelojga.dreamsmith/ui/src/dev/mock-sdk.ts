@@ -7,10 +7,12 @@ import { readPreview, payout } from './preview';
 import { readSupplies } from './supplies';
 import { validDream } from './dream';
 import { freePlaces } from '../lib/counter';
-import { visitors, fees } from '../../../backend/catalog-1.json';
+import { visitors, fees, domains, ingredients, routes } from '../../../backend/catalog-1.json';
 import { starterStock } from '../lib/starters';
 import { heading, publicPage, readable } from './book';
 import type {
+  SaveDraft,
+  SaveDraftReply,
   AskClue,
   AskClueReply,
   BookPage,
@@ -30,7 +32,7 @@ import type {
 } from '../lib/api';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 
-type EventInput = Preferences | NewGame | RepairLoom | AskClue | Decision;
+type EventInput = Preferences | NewGame | RepairLoom | AskClue | Decision | SaveDraft;
 
 interface Db {
   count: number;
@@ -88,6 +90,14 @@ const common = {
   revision: 'a whole number',
 };
 const schemas = {
+  save_draft: {
+    ...common,
+    scene: 'text',
+    selection: 'text',
+    order: 'text',
+    slots: 'text',
+    tree: 'text',
+  } satisfies Record<keyof SaveDraft, string>,
   repair_loom: common,
   ask_clue: { ...common, order: 'text' } satisfies Record<keyof AskClue, string>,
   decide: { ...common, order: 'text', choice: 'text' } satisfies Record<keyof Decision, string>,
@@ -140,7 +150,8 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
   const current = db.workshop ?? workshop(db);
   if (current.revision !== revision)
     return reject('The Workshop changed. Review it and try again.');
-  const outcome = applyEvent(current, payload);
+  const outcome =
+    'slots' in payload ? checkpoint(db, workshop(db), payload) : applyEvent(current, payload);
   if (!outcome.ok) return outcome;
   const { result, updated } = outcome;
   if (event === 'new_game') {
@@ -156,7 +167,78 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
   return result;
 }
 
-function applyEvent(current: WorkshopReply, payload: EventInput) {
+const branches = ['Growth', 'Discovery', 'Renewal'];
+const item = (token: string) => token === '-' || Object.hasOwn(ingredients, token);
+function validTree(tree: string) {
+  const tokens = tree.split(',');
+  const motifs = Object.values(domains).map((d) => d.motif);
+  const branch = branches.indexOf(tokens[10]);
+  const start = 1 + branch * 3;
+  return (
+    tokens.length === 11 &&
+    tokens
+      .slice(0, 10)
+      .every((token, i) =>
+        i && i % 3 === 0 ? token === '-' || motifs.includes(token) : item(token),
+      ) &&
+    (tokens[10] === '-' || (branch >= 0 && !tokens.slice(start, start + 3).includes('-')))
+  );
+}
+
+function validPlace(db: Db, current: WorkshopReply, scene: string, selection: string) {
+  if (!/^(0[2346789]|1[0-478]|2[0235679]|30)$/.test(scene)) return false;
+  if (!selection) return true;
+  if (['26', '27'].includes(scene)) return branches.includes(selection);
+  if (['08', '09'].includes(scene)) return Object.hasOwn(routes, selection);
+  if (
+    ['03', '10', '11', '14', '17', '18', '20'].includes(scene) &&
+    Object.hasOwn(ingredients, selection)
+  )
+    return true;
+  if (['12', '13'].includes(scene) && /^\d+$/.test(selection))
+    return db.dreams?.some((d) => d.run === current.summary?.run && d.recipe === Number(selection));
+  return (
+    ['03', '04', '06', '07', '12', '13', '17', '18', '20', '22', '23'].includes(scene) &&
+    current.letters.some((l) => l.id === selection || l.visitor === selection)
+  );
+}
+
+function checkpoint(
+  db: Db,
+  current: WorkshopReply,
+  { request_id, scene, selection, order, slots, tree }: SaveDraft,
+) {
+  const { summary, unlocks, letters } = current;
+  if (summary?.status !== 'active') return reject('Start or continue a world first.');
+  if (
+    (!summary.repaired && (scene !== '02' || order || slots)) ||
+    (summary.day === 1 && ['08', '09', '11', '12', '13', '14'].includes(scene)) ||
+    (scene === '25' && !unlocks.includes('market')) ||
+    ((tree || ['26', '27'].includes(scene)) &&
+      !unlocks.some((u) => u === 'rooted' || u === 'blooming'))
+  )
+    return reject('That part of the Workshop is still locked.');
+  if (order && !letters.some((l) => l.id === order))
+    return reject('That Commission is unavailable.');
+  const ids = slots.split(',');
+  if (slots && (ids.length !== 5 || !ids.every(item)))
+    return reject('Choose five valid slots, using a blank for an empty one.');
+  if (tree && !validTree(tree)) return reject('Check the root, branches, motifs and emphasis.');
+  if (!validPlace(db, current, scene, selection))
+    return reject('Choose an available scene and selection.');
+  const draft = { scene, selection, order: order || null, slots, tree };
+  const result = {
+    ok: true,
+    request_id,
+    revision: current.revision + 1,
+    summary,
+    changes: { gold: 0, ap: 0, stock: [], discoveries: [], trust: 0 },
+    draft,
+  } satisfies SaveDraftReply;
+  return { ok: true as const, result, updated: { draft } };
+}
+
+function applyEvent(current: WorkshopReply, payload: Exclude<EventInput, SaveDraft>) {
   if ('replace' in payload) return startWorkshop(current, payload);
   if ('music' in payload) return savePreferences(current, payload);
   if ('choice' in payload) return decide(current, payload);
@@ -458,6 +540,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     repair_loom: (db, input) => commit(db, 'repair_loom', input),
     ask_clue: (db, input) => commit(db, 'ask_clue', input),
     decide: (db, input) => commit(db, 'decide', input),
+    save_draft: (db, input) => commit(db, 'save_draft', input),
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
 };

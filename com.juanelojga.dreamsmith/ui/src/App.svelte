@@ -1,16 +1,18 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import Pause from './Pause.svelte';
   import Settings from './Settings.svelte';
   import ReplaceWorkshop from './ReplaceWorkshop.svelte';
   import Icon from './lib/Icon.svelte';
-  import { decisionEvent, type Api } from './lib/api';
+  import { draftEvent, decisionEvent, type Api } from './lib/api';
   import Correspondence from './Correspondence.svelte';
   import Book from './Book.svelte';
   import ReadError from './ReadError.svelte';
   import type { BookSelection } from './lib/workshop.svelte';
   import { Workshop } from './lib/workshop.svelte';
   import Supplies, { type SupplyPlace } from './Supplies.svelte';
+  import StationMenu from './StationMenu.svelte';
   import Stations from './Stations.svelte';
   import Somnara from './Somnara.svelte';
   import Recovery from './Recovery.svelte';
@@ -24,7 +26,7 @@
 
   let save = $derived(room.view?.workshop);
   let summary = $derived(save?.summary);
-  let draft = $derived(room.edits ?? save?.draft ?? null);
+  let draft = $derived(room.draft);
   let errorTitle = $derived(save ? 'Refresh failed' : 'Workshop unavailable');
   let checkpoint = $derived(draft?.scene === '29' || draft?.scene === '30' ? null : draft);
   let opened = $state<number | null>(null);
@@ -56,6 +58,10 @@
   }
 
   function resume(run: number) {
+    if (inside && room.checkpointPending) {
+      document.getElementById('pause-button')?.click();
+      return;
+    }
     if (!inside && dismissed !== chapter) {
       if (draft?.scene === '29') return navigate('morning');
       if (draft?.scene === '30') return navigate(0);
@@ -75,7 +81,13 @@
   );
   let showRecovery = $derived.by(() => {
     const status = room.recovery;
-    if (room.pendingPreferences || !status) return false;
+    if (
+      room.pendingPreferences ||
+      !status ||
+      room.checkpointPending ||
+      (status.phase === 'confirmed' && status.event === draftEvent)
+    )
+      return false;
     if (status.phase !== 'confirmed') return !reading || !room.terms;
     if (status.event !== decisionEvent) return !reading;
     return (
@@ -156,7 +168,29 @@
     navigate(null, undefined, place);
   }
 
-  function navigate(selection: BookSelection, order?: string | null, supplies?: SupplyPlace) {
+  function parentScene() {
+    if (browsing) {
+      const scenes = { loom: '17', vault: '10', map: '08', stall: '11', barter: '25', tree: '26' };
+      const scene = scenes[browsing.scene];
+      let selection = browsing.item;
+      if (browsing.scene === 'map') selection = browsing.route;
+      if (browsing.scene === 'barter') selection = '';
+      if (browsing.scene === 'loom' || browsing.scene === 'tree')
+        selection = browsing.item ?? (draft?.scene === scene ? draft.selection : '');
+      return { scene, selection: selection ?? '' };
+    }
+    if (reading) return { scene: '06', selection: room.order ?? '' };
+    return { scene: summary?.repaired ? '04' : '02', selection: '' };
+  }
+
+  function title() {
+    const place = { selection: null, opened: null };
+    history.replaceState(place, '');
+    void show(place).then(() => document.getElementById('resume')?.focus());
+  }
+
+  async function navigate(selection: BookSelection, order?: string | null, supplies?: SupplyPlace) {
+    if (room.checkpointPending && (!(await room.flushDraft()) || room.edits)) return;
     history.replaceState(
       {
         selection: room.selection,
@@ -184,7 +218,11 @@
     const stop = room.watch();
     const restoration = history.scrollRestoration;
     history.scrollRestoration = 'manual';
-    const restore = () => void show(history.state ?? { selection: null, opened: null });
+    const restore = async () => {
+      const place = history.state ?? { selection: null, opened: null };
+      if (room.checkpointPending && (!(await room.flushDraft()) || room.edits)) return;
+      await show(place);
+    };
     window.addEventListener('popstate', restore);
     return () => {
       stop();
@@ -195,6 +233,16 @@
 </script>
 
 <div class="workshop" class:still style:zoom={(save?.settings.scale ?? 100) / 100}>
+  {#if inside && summary && room.selection === null}
+    {#key summary.run}
+      <div class="station-actions">
+        {#if (browsing || reading) && save}
+          <StationMenu {save} {browse} openLetters={() => mail(null)} />
+        {/if}
+        <Pause {room} {summary} {parentScene} {title} />
+      </div>
+    {/key}
+  {/if}
   {#if showRecovery && !browsing}<Recovery {room} />{/if}
   {#if room.error}
     <ReadError
@@ -249,7 +297,7 @@
               <p>{save.nextStep}</p>
               <div id="checkpoint" hidden={!inside}>
                 {#if inside}
-                  <Checkpoint {mail} draft={checkpoint} {save} {room} />
+                  <Checkpoint {browse} {mail} draft={checkpoint} {save} {room} />
                 {/if}
               </div>
               <button
@@ -333,3 +381,14 @@
     onsaved={() => (savedSettings = true)}
   />
 {/if}
+
+<style>
+  .station-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--pana-space-2);
+    flex-wrap: wrap;
+    margin-bottom: var(--pana-space-3);
+  }
+</style>

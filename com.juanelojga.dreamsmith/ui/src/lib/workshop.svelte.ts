@@ -1,5 +1,6 @@
 import { Loom } from './loom.svelte';
 import {
+  draftEvent,
   askEvent,
   HandlerError,
   decisionEvent,
@@ -59,9 +60,144 @@ interface View {
   count: number;
 }
 
+function sameDraft(a: Draft | null, b: Draft | null) {
+  return (
+    a?.scene === b?.scene &&
+    a?.selection === b?.selection &&
+    a?.slots === b?.slots &&
+    a?.order === b?.order &&
+    a?.tree === b?.tree
+  );
+}
+
 export class Workshop {
   view = $state.raw<View | null>(null);
-  edits = $state<Draft | null>(null);
+  edits = $state.raw<Draft | null>(null);
+  private draftTimer?: number;
+  private saving: Promise<boolean> | null = null;
+  private sent = $state.raw<Draft | null>(null);
+  draftConflict = $state(false);
+  reviewingDraft = $state(false);
+
+  get draft() {
+    return this.edits ?? this.sent ?? this.view?.workshop.draft ?? null;
+  }
+  get savingDraft() {
+    return !!this.sent;
+  }
+  get checkpointPending() {
+    return !!this.edits || !!this.sent;
+  }
+
+  loadSaved() {
+    window.clearTimeout(this.draftTimer);
+    this.edits = null;
+    this.reviewingDraft = false;
+    this.draftConflict = false;
+    this.recovery = null;
+    const open = this.loomOpen;
+    this.closeLoom(true);
+    if (open) void this.openLoom();
+  }
+
+  reviewDraft() {
+    const saved = this.view?.workshop;
+    if (!saved || !this.edits) return;
+    const local = this.edits;
+    const tree = local.scene === '26';
+    const order = saved.letters.some((l) => l.id === local.order) ? local.order : null;
+    this.edits = tree
+      ? { ...local, slots: saved.draft?.slots ?? '', order: saved.draft?.order ?? null }
+      : { ...local, order, tree: saved.draft?.tree ?? '' };
+    if (tree) this.closeLoom(true);
+    this.draftConflict = false;
+    this.reviewingDraft = true;
+    this.recovery = null;
+  }
+
+  private reconcileDraft(previous: WorkshopReply, current: WorkshopReply) {
+    if (
+      this.sent &&
+      this.intent &&
+      current.revision === this.intent.revision + 1 &&
+      sameDraft(current.draft, this.sent)
+    )
+      return;
+    if (this.edits) {
+      window.clearTimeout(this.draftTimer);
+      this.draftConflict = true;
+    } else if (!sameDraft(previous.draft, current.draft)) {
+      this.loom?.close();
+      this.loom = null;
+    }
+  }
+
+  private loomChanged(item?: string) {
+    if (!this.loom) return;
+    const { slots, order } = this.loom;
+    this.editDraft({
+      scene: '17',
+      selection: item ?? (this.draft?.scene === '17' ? this.draft.selection : ''),
+      order: order || null,
+      slots,
+      tree: this.draft?.tree ?? '',
+    });
+  }
+
+  editDraft(draft: Draft) {
+    this.edits = draft;
+    window.clearTimeout(this.draftTimer);
+    if (!this.draftConflict && !this.reviewingDraft)
+      this.draftTimer = window.setTimeout(() => void this.flushDraft(), 500);
+  }
+
+  async saveAndReturn(parent: Pick<Draft, 'scene' | 'selection'>) {
+    if (this.draftConflict) return false;
+    const run = this.view?.workshop.summary?.run;
+    if (!run) return false;
+    if (!this.checkpointPending) {
+      const atLoom = parent.scene === '17' && this.loom;
+      this.edits = {
+        ...parent,
+        order: atLoom ? atLoom.order || null : (this.draft?.order ?? null),
+        slots: atLoom ? atLoom.slots : (this.draft?.slots ?? ''),
+        tree: this.draft?.tree ?? '',
+      };
+    }
+    if (!(await this.flushDraft()) || this.edits || run !== this.view?.workshop.summary?.run)
+      return false;
+    this.closeLoom(true);
+    return true;
+  }
+
+  async flushDraft(): Promise<boolean> {
+    window.clearTimeout(this.draftTimer);
+    while (this.saving) {
+      if (!(await this.saving)) return false;
+    }
+    if (!this.edits) return true;
+    if (this.blocked || this.draftConflict || !this.view) return false;
+    this.reviewingDraft = false;
+    this.sent = this.edits;
+    const fields = {
+      ...this.sent,
+      order: this.sent.order ?? '',
+      request_id: crypto.randomUUID(),
+      revision: this.view.workshop.revision,
+    };
+    this.saving = this.submit(draftEvent, fields, this.api.saveDraft)
+      .then(
+        () =>
+          this.recovery?.phase === 'confirmed' &&
+          this.recovery.result.request_id === fields.request_id &&
+          !this.draftConflict,
+      )
+      .finally(() => {
+        this.saving = null;
+      });
+    return this.saving;
+  }
+
   error = $state('');
   loading = $state(false);
   private pending: Promise<void> | null = null;
@@ -80,6 +216,10 @@ export class Workshop {
   constructor(private api: Api) {}
 
   get spendingFrozen() {
+    return this.blocked || !!this.edits;
+  }
+
+  private get blocked() {
     return (
       !!this.intent || !!this.error || !this.view || this.view.workshop.revision < this.revision
     );
@@ -91,7 +231,11 @@ export class Workshop {
     fields: T,
     send: (fields: T) => Promise<EventResult>,
   ) {
-    if (this.spendingFrozen) return;
+    if (this.blocked || (this.edits && event !== draftEvent && event !== 'new_game')) return;
+    if (fields.revision !== this.view?.workshop.revision) {
+      this.recovery = { phase: 'failed', message: STALE };
+      return;
+    }
     const payload = Object.freeze({ ...fields });
     const { request_id, revision, slots } = payload;
     const intent = {
@@ -115,6 +259,7 @@ export class Workshop {
       if (error instanceof HandlerError) return this.fail(intent, error.message);
       return this.lostReply(intent);
     }
+    if (this.intent !== intent) return;
     if (!validSuccessEnvelope(result) || result.request_id !== intent.request_id)
       return this.lostReply(intent);
     await this.confirm(intent, result, intent.retried);
@@ -138,6 +283,8 @@ export class Workshop {
   }
 
   private async fail(intent: Intent, message: string) {
+    if (this.intent !== intent) return;
+    if (intent.event === draftEvent) this.sent = null;
     this.recovery = { phase: 'failed', slots: intent.slots, message };
     await this.refresh();
     this.intent = null;
@@ -174,7 +321,16 @@ export class Workshop {
 
   private async confirm(intent: Intent, result: EventResult, recovered: boolean) {
     this.recovery = { phase: 'confirmed', event: intent.event, result, recovered };
+    // Only acknowledge the snapshot that was submitted. Later edits still need their own receipt.
+    if (intent.event === draftEvent && this.sent === this.edits) this.edits = null;
     await this.afterEvent(result);
+    if (intent.event === draftEvent) {
+      this.sent = null;
+      // A failed refresh must not revert an acknowledged draft, including an untouched station.
+      if (this.view && result.draft && this.view.workshop.revision < result.revision) {
+        this.view = { ...this.view, workshop: { ...this.view.workshop, draft: result.draft } };
+      }
+    }
     // If the read failed, the previous Workshop is no longer safe to continue.
     if (
       intent.event === 'new_game' &&
@@ -188,8 +344,8 @@ export class Workshop {
     this.intent = null;
   }
 
-  private reviewedIntent(reviewed: Pick<WorkshopReply, 'revision'>) {
-    if (this.spendingFrozen) return;
+  private reviewedIntent(reviewed: Pick<WorkshopReply, 'revision'>, replacing = false) {
+    if (this.blocked || (this.edits && !replacing)) return;
     if (reviewed.revision !== this.view?.workshop.revision) {
       this.recovery = { phase: 'failed', message: STALE };
       return;
@@ -198,7 +354,7 @@ export class Workshop {
   }
 
   async newGame(reviewed: WorkshopReply) {
-    const intent = this.reviewedIntent(reviewed);
+    const intent = this.reviewedIntent(reviewed, true);
     if (intent)
       await this.submit(
         'new_game',
@@ -278,7 +434,13 @@ export class Workshop {
     const save = this.view?.workshop;
     if (!save?.summary?.repaired) return;
     this.loomOpen = true;
-    this.loom ??= new Loom(this.api, save, () => void this.refresh());
+    this.loom ??= new Loom(
+      this.api,
+      { ...save, draft: this.draft },
+      () => void this.refresh(),
+      (item) => this.loomChanged(item),
+    );
+    if (order !== undefined && order !== this.loom.order) return this.loom.chooseOrder(save, order);
     return this.loom.select(save, order);
   }
 
@@ -476,8 +638,17 @@ export class Workshop {
         )
           continue;
         if (run !== priorRun) {
+          window.clearTimeout(this.draftTimer);
           this.closeLoom(true);
           this.edits = null;
+          this.draftConflict = this.reviewingDraft = false;
+          if (this.sent) {
+            this.sent = null;
+            this.intent = null;
+            this.recovery = null;
+          }
+        } else if (previous && workshop.revision !== previous.revision) {
+          this.reconcileDraft(previous, workshop);
         }
         this.revision = workshop.revision;
         this.error = '';
@@ -532,6 +703,7 @@ export class Workshop {
     return () => {
       this.intent = null;
       this.again = false;
+      window.clearTimeout(this.draftTimer);
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', visibility);
       window.removeEventListener('message', changed);

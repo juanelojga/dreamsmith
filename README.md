@@ -10,6 +10,8 @@ The [Dreamsmith trick](com.juanelojga.dreamsmith/) can start a Workshop or conti
 
 After repair, open the Vault to inspect any of the 25 jars, including empty ones. Take to Loom carries a selection without reserving stock. In a save past Orion’s lesson, the map shows each route’s guaranteed find and possible bonuses. The stall lets you compare prices, check a free bundle and review a barter. These views are read-only. Town supplies appear separately when the Midnight Tree blooms.
 
+The Loom and Midnight Tree share a checkpoint. Edits save after 500 ms of inactivity and when leaving a station. Practice drafts keep their empty Commission and neither station reserves ingredients. Open Pause to save and return to the title. Continue shows the saved station and lets you resume editing. When chat changes the Workshop during an edit, load the saved version or review your draft against the latest supplies.
+
 ## Run locally
 
 Use Node.js 22 or later, Python 3.12, and [uv](https://docs.astral.sh/uv/). From the repository root, initialize the Pana Design System submodule and install the JavaScript dependencies.

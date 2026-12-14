@@ -194,7 +194,7 @@ it('keeps the room, focus and saved selections through refresh and failure', asy
   expect(screen.queryByText(/Forgotten Melody/)).toBeNull();
 });
 
-it('shows the saved Tree without enabling edits', async () => {
+it('shows the saved Tree and opens both stations for editing', async () => {
   save(
     {
       ...resume,
@@ -213,6 +213,21 @@ it('shows the saved Tree without enabling edits', async () => {
   expect(screen.getByText(/Selected branch.*Growth/)).toBeTruthy();
   expect(screen.getByText(/Sleeping Bud.*Unborn Idea.*Seed/)).toBeTruthy();
   expect(screen.getByText(/Emphasis.*Discovery/)).toBeTruthy();
+  await inspect('Resume Tree');
+  expect((await screen.findByRole('combobox', { name: 'Root' })).textContent).toBe(
+    'Moonlight Fragment',
+  );
+  await fireEvent.click(screen.getByRole('radio', { name: 'Growth' }));
+  await inspect('Workshop');
+  const api = createApi(Trick({ id }));
+  await waitFor(async () =>
+    expect((await api.workshop()).draft).toEqual({
+      ...resume.draft,
+      scene: '26',
+      selection: 'Growth',
+      tree: 'MOO,BUD,IDE,Seed,OCE,KTE,Sea,PEA,LAU,Silence,Growth',
+    }),
+  );
 });
 
 // Provide the browser primitives missing in jsdom and run Pana’s own controls.
@@ -236,7 +251,7 @@ beforeAll(async () => {
     this.dispatchEvent(new Event('close'));
   };
   const controls = import.meta.glob(
-    '../../../vendor/pana-design-system/design/components/{dialog,alertdialog,bottomsheet,slider,textinput,numberinput,drag,table}/*.js',
+    '../../../vendor/pana-design-system/design/components/{dialog,alertdialog,bottomsheet,slider,textinput,numberinput,drag,table,selector}/*.js',
   );
   await Promise.all(Object.values(controls).map((load) => load()));
 });
@@ -996,4 +1011,85 @@ it('retries a failed preview, compares Pearl before placing it and keeps the dra
   changed();
   expect(await screen.findByText('This dream needs at least 20 stability.')).toBeTruthy();
   expect(screen.queryByText(/^Short 1/)).toBeNull();
+});
+
+it('keeps Pause and the practice draft on failure, then returns and resumes the saved Loom', async () => {
+  save(resume, 1);
+  const api = createApi(Trick({ id }));
+  render(App, { api });
+  await inspect(/^Loom/);
+  await fireEvent.click(await screen.findByRole('radio', { name: 'Practice' }));
+  await inspect('Pause');
+  const send = api.saveDraft;
+  vi.spyOn(api, 'saveDraft').mockImplementationOnce((fields) =>
+    send({ ...fields, selection: 'invalid' }),
+  );
+  await inspect('Save & return to title');
+  expect(await screen.findByText('Choose an available scene and selection.')).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: 'Pause' })).toBeTruthy();
+  await waitFor(() =>
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Save & return to title' }).disabled,
+    ).toBe(false),
+  );
+  await inspect('Save & return to title');
+  await screen.findByRole('button', { name: 'Continue' });
+  expect((await api.workshop()).draft).toEqual({ ...resume.draft, order: null });
+  cleanup();
+  open();
+  await inspect('Continue');
+  await inspect('Resume Loom');
+  expect(await screen.findByRole('radio', { name: 'Practice', checked: true })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /Narrative.*Empty/ })).toBeTruthy();
+  expect(screen.getByRole('button', { name: /Awakening.*Empty/ })).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Undo' }).disabled).toBe(true);
+});
+
+it('saves on station departure before the idle timer and offers both conflict choices', async () => {
+  save(resume, 1);
+  const api = createApi(Trick({ id }));
+  render(App, { api });
+  const sent = vi.spyOn(api, 'saveDraft');
+  await inspect(/^Loom/);
+  await inspect('Restore suggestion');
+  await inspect('Vault');
+  expect(sent).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ scene: '17', slots: 'MEL,MOO,LAU,OCE,PEA' }),
+  );
+  await screen.findByRole('heading', { name: 'Dream Vault' });
+  await inspect('Loom');
+  await inspect('Undo');
+  save(
+    {
+      ...resume,
+      revision: 21,
+      summary: { ...resume.summary, gold: 102 },
+      draft: { ...resume.draft, slots: 'PEA,-,-,-,-' },
+    },
+    1,
+  );
+  changed();
+  await screen.findByRole('button', { name: 'Load saved' });
+  expect(await screen.findByText(/102 G/)).toBeTruthy();
+  await inspect('Review my draft');
+  expect(screen.getByRole('button', { name: /Foundation.*Forgotten Melody/ })).toBeTruthy();
+  await inspect('Load saved');
+  expect(await screen.findByRole('button', { name: /Foundation.*Silent Pearl/ })).toBeTruthy();
+});
+
+it('keeps the station menu transient and checkpoints both drafts when moving to the Tree', async () => {
+  const tree = 'MOO,-,-,-,-,-,-,-,-,-,-';
+  save({ ...resume, unlocks: ['rooted'], draft: { ...resume.draft, tree } }, 1);
+  const api = createApi(Trick({ id }));
+  render(App, { api });
+  await inspect(/^Loom/);
+  await inspect('Restore suggestion');
+  await inspect('Stations');
+  await inspect('Shared dream');
+  await screen.findByRole('heading', { name: 'Shared dream' });
+  expect((await api.workshop()).draft).toEqual({
+    ...resume.draft,
+    tree,
+    slots: 'MEL,MOO,LAU,OCE,PEA',
+  });
 });

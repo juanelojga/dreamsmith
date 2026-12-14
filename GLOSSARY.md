@@ -12,6 +12,8 @@ Use these terms when discussing [Dreamsmith](docs/dreamsmith.md) and its Pana in
 
 **Draft** is the editable arrangement of five **Loom** sockets. A practice draft has no **Commission**.
 
+**Checkpoint** keeps the current station and selection together with unfinished work at the **Loom** and the Midnight Tree. Neither draft sets aside ingredients.
+
 **Preview** is a free comparison of a **Draft** against a **Commission** or in practice. It reserves no ingredients and earns no discoveries.
 
 **Reaction** is the effect of two neighboring ingredients in a particular order. A loose thread marks an undiscovered **Reaction**.

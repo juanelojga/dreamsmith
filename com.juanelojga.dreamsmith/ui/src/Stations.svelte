@@ -35,6 +35,7 @@
     ['clipboard', 'Ledger', 'Gold, supplies and the day’s work'],
   ]);
   let destinationsByStation = $derived<Record<string, SupplyPlace['scene'] | undefined>>({
+    Loom: 'loom',
     Vault: 'vault',
     Map: save.unlocks.includes('map') ? 'map' : undefined,
     Stall: 'stall',

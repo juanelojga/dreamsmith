@@ -1,3 +1,4 @@
+import partial from '../../../tests/preview.json';
 import routes from '../../../tests/routes.json';
 import accepted from '../../../tests/decide.json';
 import orion from '../../../tests/commission.json';
@@ -44,6 +45,49 @@ describe('createApi', () => {
 
 describe('Workshop queries through the Mock SDK', () => {
   afterEach(() => localStorage.clear());
+
+  it('previews the same saved draft and ordered reactions as the host', async () => {
+    const id = 'com.juanelojga.dreamsmith';
+    const api = createApi(Trick({ id }));
+    const params = { order: '1ORI', slots: resume.draft.slots };
+    await expect(api.preview(params)).rejects.toThrow('Start or continue a world first.');
+    localStorage.setItem('mock-' + id, JSON.stringify({ workshop: resume }));
+    expect(await api.preview(params)).toEqual(partial);
+    await expect(api.preview({ order: 'x', slots: '' })).rejects.toThrow(
+      'That Commission is unavailable.',
+    );
+    await expect(api.preview({ order: '', slots: 'MOO, ,-,MOO,-' })).rejects.toThrow(
+      'Choose five valid slots, using a blank for an empty one.',
+    );
+    const stock = { MOO: 1, OCE: 1, MEL: 1, STA: 1, ORC: 1, PEA: 1 };
+    const order = '2ROW';
+    const workshop = {
+      ...resume,
+      summary: { ...resume.summary, day: 2 },
+      letters: [{ ...resume.letters[0], id: order, visitor: 'ROW', tier: 'P', fee: 100 }],
+    };
+    localStorage.setItem('mock-' + id, JSON.stringify({ workshop, stock, discoveries: ['R01'] }));
+    const forward = await api.preview({ order, slots: 'MOO,OCE,ORC,MEL,STA' });
+    expect(forward).toMatchObject({
+      traits: [55, 100, 40, 67, 79, 40, 38],
+      match: 88,
+      payout: 138,
+      reactions: [
+        { left: 1, id: 'R01', name: 'Moonlit voyage', delta: { S: 10, T: 10 } },
+        { left: 4 },
+      ],
+    });
+    expect(forward.alternatives.map((a) => a.item)).toEqual(['PEA', 'PEA', 'PEA', 'PEA', 'PEA']);
+    expect(await api.preview({ order, slots: 'OCE,MOO,ORC,MEL,STA' })).toMatchObject({
+      match: 84,
+      payout: 134,
+    });
+    const practice = await api.preview({ order: '', slots: 'OCE,MOO,OCE,MOO,MOO' });
+    expect(practice.reactions[0]).toEqual({ left: 1 });
+    expect(practice.missing).toContainEqual({ item: 'MOO', deficit: 2 });
+    expect(practice.match).toBeNull();
+    expect(await api.workshop()).toEqual(workshop);
+  });
   it('reads supplies without charging, reserving or carrying allowances into a new Workshop', async () => {
     const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
     await expect(api.supplies()).rejects.toThrow('Start or continue a world first.');

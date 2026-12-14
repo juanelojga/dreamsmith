@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "revision": 19,
+  "traits": [69, 35, 57, 5, 25, 0, 55],
+  "contributions": [
+    { "slot": 1, "item": "MEL", "base": [5, 10, 35, 0, 10, 5, 5], "bonus": 1225 },
+    { "slot": 2, "item": "MOO", "base": [30, 10, 0, 0, 5, 5, 20], "bonus": 0 },
+    { "slot": 3, "item": "LAU", "base": [25, 15, 10, 5, 10, -10, 10], "bonus": 875 }
+  ],
+  "motifs": ["Song", "Stars", "Joy"],
+  "reactions": [],
+  "missing": [
+    { "item": "MEL", "deficit": 1 },
+    { "item": "MOO", "deficit": 1 },
+    { "item": "LAU", "deficit": 1 }
+  ],
+  "empty": [4, 5],
+  "match": null,
+  "penalties": { "required": 0, "forbidden": 0 },
+  "stable": true,
+  "canWeave": false,
+  "reason": "Fill all five sockets before weaving.",
+  "alternatives": [],
+  "payout": null
+}

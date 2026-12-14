@@ -13,10 +13,12 @@
     room,
     save,
     mail,
+    openLoom,
     leave,
   }: {
     room: Workshop;
     save: WorkshopReply;
+    openLoom: (order: string) => void;
     mail: (order: string | null) => void;
     leave: () => void;
   } = $props();
@@ -45,6 +47,14 @@
     </p>
   {/if}
   <div class="actions">
+    <button
+      id="letter-loom"
+      type="button"
+      class="pana-button pana-button--secondary"
+      onclick={() => openLoom(terms.letter.id)}
+    >
+      Preview at Loom
+    </button>
     {#if terms.canAccept}
       <button
         type="button"
@@ -56,14 +66,14 @@
         Accept
       </button>
     {/if}
-    <button
-      type="button"
-      id="later"
-      class="pana-button pana-button--secondary"
-      onclick={() => mail(null)}
-    >
-      Later
-    </button>
+    {#if terms.letter.status === 'available'}<button
+        type="button"
+        id="later"
+        class="pana-button pana-button--secondary"
+        onclick={() => mail(null)}
+      >
+        Later
+      </button>{/if}
     {#if room.canDecline}
       <button
         type="button"

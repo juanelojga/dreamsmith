@@ -1,6 +1,7 @@
 <script module lang="ts">
   export interface SupplyPlace {
     scene: 'vault' | 'loom' | 'map' | 'stall' | 'barter';
+    order?: string;
     reserve?: boolean;
     route?: string;
     item?: string;
@@ -10,7 +11,8 @@
 <script lang="ts">
   import type { Workshop } from './lib/workshop.svelte';
   import type { Draft, Summary } from './lib/api';
-  import { layers, traits } from './lib/traits';
+  import Loom from './Loom.svelte';
+  import { traits } from './lib/traits';
   import VaultNotes from './VaultNotes.svelte';
   import Jar from './Jar.svelte';
   import Routes from './Routes.svelte';
@@ -66,9 +68,7 @@
   let names = $derived(Object.fromEntries(data?.items.map((j) => [j.id, j.name]) ?? []));
   let item = $derived(jars.find((jar) => jar.id === place.item) ?? jars[0]);
   let stock = $derived(Object.fromEntries(data?.stock.map((j) => [j.item, j.quantity]) ?? []));
-  let slots = $derived(draft?.slots);
-  let next = $derived(slots ? slots.split(',').indexOf('-') : 0);
-  const weightedTrait = [2, 3, 0, 4, 6];
+  let slots = $derived(room.loom?.slots ?? draft?.slots);
   let loom = $derived(place.scene === 'loom');
 </script>
 
@@ -101,176 +101,179 @@
       </div>
     </div>
   {:else if data && item}
-    <nav aria-label="Supply stations">
-      {#if place.scene !== 'vault'}<button
-          id="vault"
-          type="button"
-          class="pana-button pana-button--secondary"
-          onclick={() => browse({ ...place, reserve: false, scene: 'vault' })}
-        >
-          Vault
-        </button>{/if}
-      {#if data.routes.length}
-        {#if place.scene !== 'map'}<button
-            id="map"
-            type="button"
-            class="pana-button pana-button--secondary"
-            onclick={() => browse({ ...place, reserve: false, scene: 'map' })}
-          >
-            Map
-          </button>{/if}
-        {#if !selling}<button
-            id="stall"
-            type="button"
-            class="pana-button pana-button--secondary"
-            onclick={() => browse({ ...place, reserve: false, scene: 'stall' })}
-          >
-            Stall
-          </button>{/if}
-      {:else}
-        <p>Map and stall open after Orion’s first reply.</p>
-      {/if}
-    </nav>
-    {#if place.scene === 'map'}
-      <Routes routes={data.routes} {summary} {place} {names} {browse} />
+    {#if loom && room.loom && room.view}
+      {#key place}<Loom
+          loom={room.loom}
+          save={room.view.workshop}
+          selected={place.item}
+          {data}
+          {browse}
+          {names}
+          {stock}
+        />{/key}
     {:else}
-      <div class="panes">
-        <div class="detail">
-          {#if selling}
-            {#key item.id}
-              <Stall {summary} {place} {stock} {item} {data} {browse} />
-            {/key}
-          {:else}
-            <div class="pana-card">
-              <Jar {item} large />
-              <div class="label">
-                <h2 id="jar-detail" tabindex="-1">{item.name}</h2>
-                <p>{item.family} · {item.motif} motif · {item.domain}</p>
-                <p>
-                  <strong>{stock[item.id]} in stock</strong> · Origin · {item.source === 'Common'
-                    ? 'Starter jar'
-                    : item.source}
-                </p>
-              </div>
-              {#if loom}
-                <p role="status">{layers[next] ?? 'All sockets filled'} · {item.name} selected</p>
-                {#if next >= 0}
-                  {@const index = weightedTrait[next]}
+      <nav aria-label="Supply stations">
+        <button
+          type="button"
+          id="loom"
+          class="pana-button pana-button--secondary"
+          onclick={() => browse({ scene: 'loom' })}
+        >
+          Loom
+        </button>
+        {#if place.scene !== 'vault'}<button
+            id="vault"
+            type="button"
+            class="pana-button pana-button--secondary"
+            onclick={() => browse({ ...place, reserve: false, scene: 'vault' })}
+          >
+            Vault
+          </button>{/if}
+        {#if data.routes.length}
+          {#if place.scene !== 'map'}<button
+              id="map"
+              type="button"
+              class="pana-button pana-button--secondary"
+              onclick={() => browse({ ...place, reserve: false, scene: 'map' })}
+            >
+              Map
+            </button>{/if}
+          {#if !selling}<button
+              id="stall"
+              type="button"
+              class="pana-button pana-button--secondary"
+              onclick={() => browse({ ...place, reserve: false, scene: 'stall' })}
+            >
+              Stall
+            </button>{/if}
+        {:else}
+          <p>Map and stall open after Orion’s first reply.</p>
+        {/if}
+      </nav>
+      {#if place.scene === 'map'}
+        <Routes routes={data.routes} {summary} {place} {names} {browse} />
+      {:else}
+        <div class="panes">
+          <div class="detail">
+            {#if selling}
+              {#key item.id}
+                <Stall {summary} {place} {stock} {item} {data} {browse} />
+              {/key}
+            {:else}
+              <div class="pana-card">
+                <Jar {item} large />
+                <div class="label">
+                  <h2 id="jar-detail" tabindex="-1">{item.name}</h2>
+                  <p>{item.family} · {item.motif} motif · {item.domain}</p>
                   <p>
-                    {traits[index]} · {item.traits[index]} base → {(item.traits[index] * 135) / 100} in
-                    this layer
+                    <strong>{stock[item.id]} in stock</strong> · Origin · {item.source === 'Common'
+                      ? 'Starter jar'
+                      : item.source}
                   </p>
+                </div>
+                {#if item.available}
+                  <button
+                    type="button"
+                    id="take"
+                    class="pana-button pana-button--primary"
+                    onclick={() => browse({ scene: 'loom', item: item!.id })}
+                  >
+                    Take to Loom
+                  </button>
                 {/if}
-                <p>No materials reserved. Your draft is unchanged.</p>
-                <button
-                  type="button"
-                  class="pana-button pana-button--secondary"
-                  onclick={() => browse({ scene: 'vault', item: item!.id })}
-                >
-                  Cancel
-                </button>
-              {:else if item.available}
-                <button
-                  type="button"
-                  id="take"
-                  class="pana-button pana-button--primary"
-                  onclick={() => browse({ scene: 'loom', item: item!.id })}
-                >
-                  Take to Loom
-                </button>
-              {/if}
-              <dl>
-                {#each traits as trait, i (trait)}
-                  <div>
-                    <dt>{trait}</dt>
-                    <dd>{item.traits[i]}</dd>
-                  </div>
-                {/each}
-              </dl>
-              <h3>Where to find it</h3>
-              <div class="sources">
-                {#each item.sources as source (source.id)}
-                  {@const route = data.routes.find((r) => r.id === source.id)}
-                  {#if route}
-                    <button
-                      id="source-route"
-                      type="button"
-                      class="pana-button pana-button--secondary"
-                      onclick={() =>
-                        browse({ ...place, reserve: false, scene: 'map', route: route.id })}
-                    >
-                      {sourceNames[route.id]} · {route.apCost} AP
-                    </button>
-                    <p>
-                      {route.guarantee === item.id ? 'Guaranteed' : 'Possible bonus'} at {route.name}{source.status ===
-                      'open'
-                        ? ''
-                        : ' · ' + statusLabels[source.status]}
-                    </p>
-                  {:else if source.id === 'stall' && source.status !== 'locked'}
-                    <button
-                      type="button"
-                      id="source-stall"
-                      class="pana-button pana-button--secondary"
-                      onclick={() => browse({ scene: 'stall', item: item!.id })}
-                    >
-                      Stall · {item.price} G
-                    </button>
-                    {#if source.status === 'night'}<p>Stall reopens at dawn.</p>{/if}
-                  {:else if source.id === 'barter' && source.status !== 'locked'}
-                    <button
-                      type="button"
-                      id="exchange"
-                      class="pana-button pana-button--secondary"
-                      onclick={() => browse({ scene: 'barter' })}
-                    >
-                      Pearl barter
-                    </button>
-                    <p>Market of Memories · {statusLabels[source.status]}</p>
-                  {:else}
-                    <p>{sourceNames[source.id]} · {statusLabels[source.status]}</p>
-                  {/if}
-                {/each}
+                <dl>
+                  {#each traits as trait, i (trait)}
+                    <div>
+                      <dt>{trait}</dt>
+                      <dd>{item.traits[i]}</dd>
+                    </div>
+                  {/each}
+                </dl>
+                <h3>Where to find it</h3>
+                <div class="sources">
+                  {#each item.sources as source (source.id)}
+                    {@const route = data.routes.find((r) => r.id === source.id)}
+                    {#if route}
+                      <button
+                        id="source-route"
+                        type="button"
+                        class="pana-button pana-button--secondary"
+                        onclick={() =>
+                          browse({ ...place, reserve: false, scene: 'map', route: route.id })}
+                      >
+                        {sourceNames[route.id]} · {route.apCost} AP
+                      </button>
+                      <p>
+                        {route.guarantee === item.id ? 'Guaranteed' : 'Possible bonus'} at {route.name}{source.status ===
+                        'open'
+                          ? ''
+                          : ' · ' + statusLabels[source.status]}
+                      </p>
+                    {:else if source.id === 'stall' && source.status !== 'locked'}
+                      <button
+                        type="button"
+                        id="source-stall"
+                        class="pana-button pana-button--secondary"
+                        onclick={() => browse({ scene: 'stall', item: item!.id })}
+                      >
+                        Stall · {item.price} G
+                      </button>
+                      {#if source.status === 'night'}<p>Stall reopens at dawn.</p>{/if}
+                    {:else if source.id === 'barter' && source.status !== 'locked'}
+                      <button
+                        type="button"
+                        id="exchange"
+                        class="pana-button pana-button--secondary"
+                        onclick={() => browse({ scene: 'barter' })}
+                      >
+                        Pearl barter
+                      </button>
+                      <p>Market of Memories · {statusLabels[source.status]}</p>
+                    {:else}
+                      <p>{sourceNames[source.id]} · {statusLabels[source.status]}</p>
+                    {/if}
+                  {/each}
+                </div>
               </div>
-            </div>
-          {/if}
-        </div>
-        <div>
-          {#if !selling}
-            <VaultNotes {data} {names} {browse} {slots} />
-          {/if}
-          <h2>{selling ? 'Stall prices' : 'Ingredient jars'}</h2>
-          <ul class="pana-list pana-list--wrap pana-list--divided" role="list">
-            {#each jars as jar (jar.id)}
-              <li>
-                <button
-                  type="button"
-                  id={'jar-' + jar.id}
-                  class="pana-list__item pana-list__item--emphasized"
-                  aria-current={jar.id === item.id ? 'true' : undefined}
-                  onclick={() =>
-                    browse({
-                      ...place,
-                      reserve: false,
-                      scene: selling ? 'stall' : place.scene,
-                      item: jar.id,
-                    })}
-                >
-                  {#if room.view?.workshop.settings.scale !== 200}
-                    <span class="pana-list__start" aria-hidden="true"><Jar item={jar} /></span>
-                  {/if}
-                  <span class="pana-list__content">
-                    <span class="pana-list__title">{jar.name}</span>
-                    <span class="pana-list__description">
-                      {stock[jar.id]} in stock · {selling ? jar.price + ' G' : jar.motif}
+            {/if}
+          </div>
+          <div>
+            {#if !selling}
+              <VaultNotes {data} {names} {browse} {slots} />
+            {/if}
+            <h2>{selling ? 'Stall prices' : 'Ingredient jars'}</h2>
+            <ul class="pana-list pana-list--wrap pana-list--divided" role="list">
+              {#each jars as jar (jar.id)}
+                <li>
+                  <button
+                    type="button"
+                    id={'jar-' + jar.id}
+                    class="pana-list__item pana-list__item--emphasized"
+                    aria-current={jar.id === item.id ? 'true' : undefined}
+                    onclick={() =>
+                      browse({
+                        ...place,
+                        reserve: false,
+                        scene: selling ? 'stall' : place.scene,
+                        item: jar.id,
+                      })}
+                  >
+                    {#if room.view?.workshop.settings.scale !== 200}
+                      <span class="pana-list__start" aria-hidden="true"><Jar item={jar} /></span>
+                    {/if}
+                    <span class="pana-list__content">
+                      <span class="pana-list__title">{jar.name}</span>
+                      <span class="pana-list__description">
+                        {stock[jar.id]} in stock · {selling ? jar.price + ' G' : jar.motif}
+                      </span>
                     </span>
-                  </span>
-                </button>
-              </li>
-            {/each}
-          </ul>
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          </div>
         </div>
-      </div>
+      {/if}
     {/if}
   {/if}
 </section>

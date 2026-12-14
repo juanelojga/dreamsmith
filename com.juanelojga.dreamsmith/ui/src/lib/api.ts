@@ -240,6 +240,29 @@ export interface SuppliesReply extends Result {
   reserve: { item: string; quantity: number }[];
 }
 
+export interface Projection {
+  traits: number[];
+  stable: boolean;
+  match: number | null;
+  payout: number | null;
+}
+
+export interface PreviewReply extends Result, Projection {
+  revision: number;
+  // Socket numbers start at one. The layer bonus is in hundredths of a trait point.
+  contributions: { slot: number; item: string; base: number[]; bonus: number }[];
+  motifs: string[];
+  reactions: (
+    { left: number } | { left: number; id: string; name: string; delta: Record<string, number> }
+  )[];
+  missing: { item: string; deficit: number }[];
+  empty: number[];
+  penalties: { required: number; forbidden: number };
+  canWeave: boolean;
+  reason: string | null;
+  alternatives: (Projection & { slot: number; item: string })[];
+}
+
 // pana:types (npm run trick:add inserts reply types above this line)
 
 export class HandlerError extends Error {}
@@ -267,6 +290,8 @@ export function createApi(trick: TrickSdk) {
     askClue: (input: AskClue) => call(trick.sendEvent<AskClueReply>(askEvent, input)),
     decide: (input: Decision) => call(trick.sendEvent<DecideReply>(decisionEvent, input)),
     supplies: () => call(trick.query<SuppliesReply>('supplies')),
+    preview: (input: { order: string; slots: string }) =>
+      call(trick.query<PreviewReply>('preview', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

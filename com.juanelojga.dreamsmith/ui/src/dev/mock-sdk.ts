@@ -3,6 +3,7 @@
 //
 // In the browser console:
 //   localStorage.mockMode = 'empty' | 'error' | 'slow' | 'unreadable' | ''   then reload
+import { readPreview, payout } from './preview';
 import { readSupplies } from './supplies';
 import { validDream } from './dream';
 import { freePlaces } from '../lib/counter';
@@ -33,6 +34,7 @@ type EventInput = Preferences | NewGame | RepairLoom | AskClue | Decision;
 
 interface Db {
   count: number;
+  discoveries?: string[];
   stock?: Record<string, number>;
   bundleClaimed?: boolean;
   traded?: boolean;
@@ -142,6 +144,7 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
   if (!outcome.ok) return outcome;
   const { result, updated } = outcome;
   if (event === 'new_game') {
+    db.discoveries = [];
     db.stock = Object.fromEntries(starterStock.map(({ item, quantity }) => [item, quantity]));
     db.bundleClaimed = db.traded = false;
   }
@@ -428,10 +431,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         canAsk: daytime && askable(letter),
         canAccept: daytime && letter.status === 'available' && freePlaces(letters) > 0,
         dream,
-        projectedPayout:
-          match === null
-            ? null
-            : Math.round((letter.fee * (50 + match) * (letter.late ? 9 : 10)) / 1000),
+        projectedPayout: match === null ? null : payout(letter, match),
         trustDelta:
           change === null ? null : Math.min(100, Math.max(0, letter.trust + change)) - letter.trust,
       } satisfies CommissionReply;
@@ -440,6 +440,15 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       const { summary, revision, unlocks } = workshop(db);
       if (summary?.status !== 'active') return reject('Start or continue a world first.');
       return readSupplies(summary, revision, unlocks, db.stock, db.bundleClaimed, db.traded);
+    },
+    preview: (db, { order, slots }) => {
+      if (order === undefined) return reject('Missing order.');
+      if (slots === undefined) return reject('Missing slots.');
+      const { summary, letters, revision } = workshop(db);
+      if (summary?.status !== 'active') return reject('Start or continue a world first.');
+      const letter = letters.find((l) => l.id === order);
+      if (order && !letter) return reject('That Commission is unavailable.');
+      return readPreview(summary, revision, letter, String(slots), db.stock, db.discoveries);
     },
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },

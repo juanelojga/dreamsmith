@@ -29,6 +29,7 @@ from saves import (
     WEAVE,
     independent_dawn,
     interrupt_receipt,
+    rowan_morning,
     saved_book,
     saved_receipt,
     saved_workshop,
@@ -36,6 +37,145 @@ from saves import (
 
 
 class WorkshopTest(unittest.TestCase):
+    def test_preview_validation_and_empty_practice(self) -> None:
+        with tempfile.TemporaryDirectory() as data:
+
+            def compare(**params: str) -> dict[str, Any]:
+                return trick.call("preview", app_support=data, params=params)
+
+            self.assertEqual(compare(), {"ok": False, "error": "Missing order."})
+            self.assertEqual(compare(order=""), {"ok": False, "error": "Missing slots."})
+            self.assertEqual(
+                compare(order="?", slots=""),
+                {"ok": False, "error": "Start or continue a world first."},
+            )
+            trick.call("new_game", app_support=data, payload=START)
+            self.assertEqual(
+                compare(order="1ORI", slots=""),
+                {"ok": False, "error": "That Commission is unavailable."},
+            )
+            for invalid in (
+                "",
+                "-,-,-,-",
+                "-,-,-,-,-,-",
+                "MOO, -,-,-,-",
+                "moo,-,-,-,-",
+                "MOO,,-,-,-",
+            ):
+                self.assertEqual(
+                    compare(order="", slots=invalid),
+                    {
+                        "ok": False,
+                        "error": "Choose five valid slots, using a blank for an empty one.",
+                    },
+                )
+            result = compare(order="", slots="-,-,-,-,-")
+            self.assertEqual(result["empty"], [1, 2, 3, 4, 5])
+            self.assertEqual(result["traits"], [0, 0, 0, 0, 0, 0, 20])
+            self.assertEqual(result["reason"], "That Commission is unavailable.")
+            self.assertIsNone(result["match"])
+            self.assertIsNone(result["payout"])
+
+    def test_preview_lesson(self) -> None:
+        with tempfile.TemporaryDirectory() as data:
+            trick.call("new_game", app_support=data, payload=START)
+            trick.call("repair_loom", app_support=data, payload=MEND)
+            params = {"order": "1ORI", "slots": "MEL,MOO,LAU,OCE,PEA"}
+            offer = trick.call("preview", app_support=data, params=params)
+            self.assertEqual(offer["reason"], "That step is already complete or unavailable.")
+            trick.call("decide", app_support=data, payload=ACCEPT)
+            score = trick.call("preview", app_support=data, params=params)
+            self.assertEqual(score["traits"], [99, 45, 52, 35, 27, 10, 100])
+            self.assertEqual((score["match"], score["payout"]), (92, 99))
+            self.assertTrue(score["canWeave"])
+            self.assertIsNone(score["reason"])
+            self.assertEqual(
+                [c["bonus"] for c in score["contributions"]], [1225, 0, 875, 175, 1050]
+            )
+            partial = trick.call(
+                "preview", app_support=data, params={"order": "1ORI", "slots": "MOO,OCE,MOO,MOO,-"}
+            )
+            self.assertEqual(partial["reactions"], [])
+            self.assertEqual(partial["reason"], "Fill all five sockets before weaving.")
+            self.assertIsNone(partial["match"])
+            self.assertEqual(partial["missing"], [{"item": "MOO", "deficit": 1}])
+
+    def test_preview_rowan_and_practice(self) -> None:
+        with tempfile.TemporaryDirectory() as data:
+            trick.call("new_game", app_support=data, payload=START)
+            rowan_morning(Path(data))
+
+            def compare(slots: str, order: str = "2ROW") -> dict[str, Any]:
+                return trick.call(
+                    "preview", app_support=data, params={"order": order, "slots": slots}
+                )
+
+            forward = compare("MOO,OCE,ORC,MEL,STA")
+            self.assertEqual(forward["traits"], [55, 100, 40, 67, 79, 40, 38])
+            self.assertEqual((forward["match"], forward["payout"]), (88, 138))
+            known = {"left": 1, "id": "R01", "name": "Moonlit voyage", "delta": {"S": 10, "T": 10}}
+            self.assertEqual(forward["reactions"], [known, {"left": 4}])
+            reverse = compare("OCE,MOO,ORC,MEL,STA")
+            self.assertEqual(reverse["traits"], [45, 100, 52, 55, 79, 50, 28])
+            self.assertEqual((reverse["match"], reverse["payout"]), (84, 134))
+            self.assertEqual(reverse["reactions"], [{"left": 1}, {"left": 4}])
+            practice = compare("MOO,OCE,MOO,OCE,MOO", "")
+            self.assertEqual(
+                practice["reactions"], [known, {"left": 2}, {**known, "left": 3}, {"left": 4}]
+            )
+            self.assertIsNone(practice["match"])
+            self.assertIsNone(practice["payout"])
+            self.assertEqual(practice["traits"][2], 30)
+            self.assertEqual(compare("MOO,OCE,ORC,MEL,STA"), forward)
+
+    def test_preview_blockers_and_substitutions(self) -> None:
+        with tempfile.TemporaryDirectory() as data:
+            trick.call("new_game", app_support=data, payload=START)
+            rowan_morning(Path(data))
+
+            def compare(slots: str, order: str = "2ROW") -> dict[str, Any]:
+                return trick.call(
+                    "preview", app_support=data, params={"order": order, "slots": slots}
+                )
+
+            fragile = "MOO,ORC,DUS,IDE,LAU"
+            warning = compare(fragile)
+            self.assertEqual(warning["traits"][-1], 19)
+            self.assertEqual(warning["reason"], "This dream needs at least 20 stability.")
+            self.assertFalse(warning["stable"])
+            self.assertTrue(compare(fragile, "3MER")["canWeave"])
+            legal = compare("MOO,MEL,ORC,DUS,INK")
+            self.assertEqual(legal["traits"][-1], 20)
+            self.assertTrue(legal["canWeave"])
+            self.assertEqual(len(legal["alternatives"]), 5)
+            self.assertTrue(all(a["stable"] for a in legal["alternatives"]))
+            self.assertFalse(compare(fragile, "1ORI")["canWeave"])
+            short = compare("SUN,SUN,SUN,SUN,SUN", "3MER")
+            self.assertEqual(short["penalties"], {"required": 15, "forbidden": 20})
+            self.assertEqual(short["missing"], [{"item": "SUN", "deficit": 5}])
+            self.assertIsNotNone(short["match"])
+            with sqlite3.connect(Path(data) / "data.db") as conn:
+                conn.executescript("""
+                    UPDATE worlds SET ap=0;
+                    UPDATE commissions SET late=1 WHERE id='2ROW';
+                    UPDATE stock SET quantity=1 WHERE item='MOO';
+                """)
+            self.assertEqual(compare(fragile)["reason"], "You do not have enough action points.")
+            self.assertEqual(compare("MOO,OCE,ORC,MEL,STA")["payout"], 124)
+            triple = compare("MOO,MOO,MOO,ORC,STA")
+            self.assertEqual(triple["missing"], [{"item": "MOO", "deficit": 2}])
+            self.assertEqual(triple["reason"], "You do not have enough of those ingredients.")
+            self.assertNotIn("MOO", [a["item"] for a in triple["alternatives"]])
+            with sqlite3.connect(Path(data) / "data.db") as conn:
+                conn.executescript(
+                    "UPDATE worlds SET phase='night'; DELETE FROM stock; "
+                    "INSERT INTO stock VALUES (1,'ORC',1),(1,'PEA',1),(1,'MOO',1);"
+                )
+            partial = compare("MOO,-,-,-,-")
+            self.assertEqual(partial["reason"], "You cannot do that in this part of the day.")
+            self.assertEqual(partial["alternatives"][0]["item"], "PEA")
+            self.assertEqual(partial["alternatives"][1]["item"], "ORC")
+
     def test_supplies_first_morning(self) -> None:
         with tempfile.TemporaryDirectory() as data:
             self.assertEqual(

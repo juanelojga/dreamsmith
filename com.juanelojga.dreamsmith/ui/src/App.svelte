@@ -5,6 +5,7 @@
   import ReplaceWorkshop from './ReplaceWorkshop.svelte';
   import Icon from './lib/Icon.svelte';
   import type { Api } from './lib/api';
+  import Correspondence from './Correspondence.svelte';
   import Book from './Book.svelte';
   import ReadError from './ReadError.svelte';
   import type { BookSelection } from './lib/workshop.svelte';
@@ -62,7 +63,11 @@
     if (opened && checkpoint?.scene === '02') void focusCheckpoint();
   }
 
+  let correspondence = $state(false);
+  let reading = $derived(inside && correspondence);
+
   interface Place {
+    order?: string | null;
     selection: BookSelection;
     opened: number | null;
     focus?: string;
@@ -75,25 +80,37 @@
 
   async function show(place: Place) {
     opened = place.opened;
+    correspondence =
+      place.order !== undefined && place.opened === summary?.run && !!summary?.repaired;
+    const order =
+      correspondence && save?.letters.some((l) => l.id === place.order) ? place.order! : null;
+    const readingLetter = room.inspect(order);
     if (place.selection === null && opened === summary?.run) dismissed = chapter;
-    await room.readBook(place.selection);
+    await Promise.all([room.readBook(place.selection), readingLetter]);
     await tick();
-    if (room.selection !== place.selection) return;
+    if (room.selection !== place.selection || room.order !== order || opened !== place.opened)
+      return;
     if (place.expanded) {
       const sections = disclosures();
       for (const index of place.expanded) if (sections[index]) sections[index].open = true;
     }
     const focus =
       document.getElementById(place.focus ?? '') ??
+      document.getElementById('recipient') ??
       document.querySelector<HTMLElement>('.workshop h1');
     focus?.focus({ preventScroll: true });
     if (window.scrollY !== (place.scroll ?? 0)) window.scrollTo(0, place.scroll ?? 0);
   }
 
-  function navigate(selection: BookSelection) {
+  function mail(order: string | null) {
+    navigate(null, order);
+  }
+
+  function navigate(selection: BookSelection, order?: string | null) {
     history.replaceState(
       {
         selection: room.selection,
+        order: reading ? room.order : undefined,
         opened,
         focus: document.activeElement?.id,
         scroll: window.scrollY,
@@ -101,7 +118,11 @@
       },
       '',
     );
-    const place = { selection, opened: selection === null ? (summary?.run ?? null) : opened };
+    const place = {
+      selection,
+      order,
+      opened: selection === null ? (summary?.run ?? null) : opened,
+    };
     history.pushState(place, '');
     void show(place);
   }
@@ -121,7 +142,7 @@
 </script>
 
 <div class="workshop" class:still style:zoom={(save?.settings.scale ?? 100) / 100}>
-  {#if !room.pendingPreferences}<Recovery {room} />{/if}
+  {#if !room.pendingPreferences && !reading}<Recovery {room} />{/if}
   {#if room.error}
     <ReadError
       title={errorTitle}
@@ -132,6 +153,8 @@
   {/if}
   {#if room.selection !== null}
     <Book {room} {navigate} />
+  {:else if reading && save}
+    <Correspondence {room} {save} {mail} leave={() => navigate(null)} />
   {:else}
     <div class="panes" class:opening={!save}>
       <div class="title-page">
@@ -165,7 +188,7 @@
               <p>{save.nextStep}</p>
               <div id="checkpoint" hidden={!inside}>
                 {#if inside}
-                  <Checkpoint draft={checkpoint} {save} {room} />
+                  <Checkpoint {mail} draft={checkpoint} {save} {room} />
                 {/if}
               </div>
               <button
@@ -234,7 +257,7 @@
       </div>
       {#if save}
         {#key summary?.run}
-          <Stations {save} />
+          <Stations {save} openLetters={() => mail(null)} />
         {/key}
       {/if}
     </div>

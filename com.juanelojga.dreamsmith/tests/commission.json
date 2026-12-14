@@ -1,0 +1,28 @@
+{
+  "ok": true,
+  "revision": 2,
+  "letter": {
+    "id": "1ORI",
+    "visitor": "ORI",
+    "request": "A peaceful voyage among stars",
+    "tier": "R",
+    "fee": 70,
+    "dueDay": 1,
+    "status": "available",
+    "late": false,
+    "clue": null,
+    "trust": 0,
+    "dream": null,
+    "payout": null,
+    "reply": null
+  },
+  "target": [90, 60, 50, 25, 30, 10, 90],
+  "weights": [2, 1, 1, 1, 1, 1, 2],
+  "required": "Stars",
+  "forbidden": null,
+  "canAsk": true,
+  "canAccept": true,
+  "dream": null,
+  "projectedPayout": null,
+  "trustDelta": null
+}

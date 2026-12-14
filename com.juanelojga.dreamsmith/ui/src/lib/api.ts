@@ -134,17 +134,7 @@ export interface BookPage extends Celebration {
     leader: Destiny;
     tieBreak: string | null;
   };
-  bestDream: {
-    id: number;
-    order: string;
-    visitor: string;
-    recipe: number;
-    slots: string;
-    day: number;
-    traits: number[];
-    match: number;
-    payout: number;
-  } | null;
+  bestDream: (Dream & { visitor: string; payout: number }) | null;
   routes: string[];
 }
 
@@ -169,6 +159,30 @@ export type ReceiptReply = Result & { revision: number } & (
     | { found: true; event: string; result: EventResult }
   );
 
+export interface Dream {
+  id: number;
+  order: string;
+  recipe: number;
+  slots: string;
+  day: number;
+  traits: number[];
+  match: number;
+}
+
+export interface CommissionReply extends Result {
+  revision: number;
+  letter: Letter;
+  target: number[];
+  weights: number[];
+  required: string;
+  forbidden: string | null;
+  canAsk: boolean;
+  canAccept: boolean;
+  dream: Dream | null;
+  projectedPayout: number | null;
+  trustDelta: number | null;
+}
+
 // pana:types (npm run trick:add inserts reply types above this line)
 
 export class HandlerError extends Error {}
@@ -191,6 +205,8 @@ export function createApi(trick: TrickSdk) {
     receipt: (input: { request_id: string }) => call(trick.query<ReceiptReply>('receipt', input)),
     newGame: (input: NewGame) => call(trick.sendEvent<NewGameReply>('new_game', input)),
     repairLoom: (input: RepairLoom) => call(trick.sendEvent<RepairLoomReply>(repairEvent, input)),
+    commission: (input: { order: string }) =>
+      call(trick.query<CommissionReply>('commission', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

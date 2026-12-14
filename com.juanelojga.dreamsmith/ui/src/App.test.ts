@@ -476,3 +476,129 @@ it('shows the saved stitch without announcing a local success when chat repairs 
   expect(screen.getByRole('img', { name: /gold stitch/i })).toBeTruthy();
   expect(screen.queryByText(/soft click/i)).toBeNull();
 });
+
+it('opens Orion’s seal to read a Commission without asking or accepting', async () => {
+  const api = createApi(Trick({ id }));
+  await api.newGame({ request_id: 'start', revision: 0, replace: false });
+  await api.repairLoom({ request_id: 'mend', revision: 1 });
+  const before = await api.workshop();
+  open();
+  await fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'Open Orion’s seal' }));
+  expect(screen.getByRole('status').textContent).toContain('Opening');
+  expect(await screen.findByText('A peaceful voyage among stars')).toBeTruthy();
+  expect(screen.getByText(/Routine · 70 G base · Due day 1/)).toBeTruthy();
+  expect(screen.getByText('Stars')).toBeTruthy();
+  expect(screen.getByText('Serenity').parentElement?.textContent).toMatch(/90.*×2/);
+  expect(screen.queryByText(/Let the sky hold still/)).toBeNull();
+  expect(screen.queryByRole('button', { name: /Ask|Accept|Decline/ })).toBeNull();
+  await fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+  expect(await screen.findByRole('heading', { name: 'Correspondence' })).toBeTruthy();
+  expect(await api.workshop()).toEqual(before);
+});
+
+it('keeps a fourth Commission readable and shows its known clue while the counter is full', async () => {
+  const rowan = {
+    ...resume.letters[0],
+    id: '2ROW',
+    visitor: 'ROW',
+    request: 'A familiar sea and a new island',
+    tier: 'P',
+    fee: 100,
+    dueDay: 2,
+    status: 'available',
+    clue: null,
+  };
+  const letters = [
+    resume.letters[0],
+    { ...rowan, id: '2CAR', visitor: 'CAR', status: 'accepted' },
+    { ...rowan, id: '2CLK', visitor: 'CLK', status: 'crafted' },
+    rowan,
+  ];
+  const day = { ...resume, summary: { ...resume.summary, day: 2 }, letters };
+  save(day, 2);
+  open();
+  await fireEvent.click(await screen.findByRole('button', { name: /Correspondence/ }));
+  await fireEvent.click(screen.getByRole('button', { name: /Rowan/ }));
+  expect(await screen.findByText('All three places are taken.')).toBeTruthy();
+  expect(screen.getByText('A familiar sea and a new island')).toBeTruthy();
+  expect(screen.getByText('Sea')).toBeTruthy();
+  await fireEvent.click(screen.getByText('Meet Rowan'));
+  expect(screen.getByText(/Nostalgia and adventure/)).toBeTruthy();
+  expect(screen.queryByText(/recognize the waves/)).toBeNull();
+  save(
+    {
+      ...day,
+      revision: 20,
+      letters: [
+        letters[0],
+        {
+          ...rowan,
+          clue: "I want to recognize the waves, but just once I'd like to be surprised by the shore.",
+        },
+      ],
+    },
+    2,
+  );
+  changed();
+  expect(await screen.findByText(/recognize the waves/)).toBeTruthy();
+  expect(screen.queryByText('All three places are taken.')).toBeNull();
+  expect(screen.getByText('2 of 3 places free')).toBeTruthy();
+});
+
+it('compares a crafted Commission at night and shows the earned reply only after dawn', async () => {
+  const night = {
+    ...resume,
+    summary: { ...resume.summary, phase: 'night' },
+    letters: [{ ...weave.letter, reply: 'Hidden until dawn' }],
+  };
+  const seedNight = (workshop: unknown) =>
+    localStorage.setItem(
+      'mock-' + id,
+      JSON.stringify({ workshop, count: 1, dreams: [{ run: 2, ...weave.dream }] }),
+    );
+  seedNight(night);
+  open();
+  await fireEvent.click(await screen.findByRole('button', { name: /Correspondence/ }));
+  await fireEvent.click(screen.getByRole('button', { name: /Orion/ }));
+  expect(await screen.findByText('92% match')).toBeTruthy();
+  expect(screen.getByText(/Projected payout · 99 G/)).toBeTruthy();
+  expect(screen.getByText(/Trust · 0 → 8 .\+8./)).toBeTruthy();
+  expect(screen.getByText(/Forgotten Melody → Moonlight Fragment/)).toBeTruthy();
+  expect(screen.getByText('Serenity').parentElement?.textContent).toMatch(/90.*99.*×2/);
+  expect(screen.queryByText('Hidden until dawn')).toBeNull();
+  expect(screen.queryByText('Meet Orion')).toBeNull();
+  seedNight({
+    ...night,
+    revision: 20,
+    summary: { ...resume.summary, day: 2 },
+    letters: [
+      {
+        ...weave.letter,
+        status: 'resolved',
+        trust: 8,
+        payout: 99,
+        reply: '“I counted a new star.” Light the telescope.',
+      },
+    ],
+  });
+  changed();
+  expect(await screen.findByText(/I counted a new star/)).toBeTruthy();
+  expect(screen.queryByText(/Projected payout/)).toBeNull();
+});
+
+it('retries a failed Commission read and shows the accepted lesson’s next socket', async () => {
+  save(resume, 1);
+  open();
+  await fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+  localStorage.setItem('mockMode', 'error');
+  await fireEvent.click(screen.getByRole('button', { name: 'Open Orion’s seal' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('Check your connection');
+  localStorage.removeItem('mockMode');
+  await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText(/Let the sky hold still/)).toBeTruthy();
+  expect(screen.getByText('Next socket · Narrative')).toBeTruthy();
+  expect(
+    screen.getByText(/Forgotten Melody → Moonlight Fragment → Bottled Laughter → Ocean Whisper/),
+  ).toBeTruthy();
+});

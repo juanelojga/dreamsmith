@@ -8,6 +8,8 @@ import { starterStock } from '../lib/starters';
 import { heading, publicPage, readable } from './book';
 import type {
   BookPage,
+  CommissionReply,
+  Dream,
   EventResult,
   NewGame,
   NewGameReply,
@@ -23,6 +25,7 @@ interface Db {
   count: number;
   workshop?: WorkshopReply;
   book?: BookPage[];
+  dreams?: (Dream & { run: number })[];
   receipts?: Record<
     string,
     {
@@ -291,6 +294,53 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         // Incomplete records have the same retryable result as unsupported data.
       }
       return { ok: false, error: 'Something went wrong. Try again.' };
+    },
+    commission: (db, { order }) => {
+      if (order === undefined) return reject('Missing order.');
+      const { summary, letters, revision } = workshop(db);
+      if (summary?.status !== 'active') return reject('Start or continue a world first.');
+      const letter = letters.find((l) => l.id === order);
+      if (!letter || letter.status === 'declined' || letter.status === 'expired')
+        return reject('That Commission is unavailable.');
+      const saved = db.dreams?.find(
+        (d) => d.run === summary.run && d.order === order && d.id === letter.dream,
+      );
+      const dream = saved
+        ? {
+            id: saved.id,
+            order: saved.order,
+            recipe: saved.recipe,
+            day: saved.day,
+            slots: saved.slots,
+            traits: saved.traits,
+            match: saved.match,
+          }
+        : null;
+      if (letter.dream !== null && !dream) return reject('Something went wrong. Try again.');
+      const match = letter.status === 'crafted' && dream ? dream.match : null;
+      const change =
+        match === null ? null : match >= 85 ? 8 : match >= 70 ? 4 : match >= 50 ? 0 : -3;
+      const visitor = visitors[letter.visitor as keyof typeof visitors];
+      const daytime = summary.phase !== 'night';
+      const taken = letters.filter((l) => l.status === 'accepted' || l.status === 'crafted').length;
+      return {
+        ok: true,
+        revision,
+        letter: { ...letter, reply: letter.status === 'resolved' ? letter.reply : null },
+        target: visitor.target,
+        weights: Array.from('SWNAIMT', (trait) => (visitor.critical.includes(trait) ? 2 : 1)),
+        required: visitor.required,
+        forbidden: visitor.forbidden,
+        canAsk: daytime && (letter.status === 'available' || letter.status === 'accepted'),
+        canAccept: daytime && letter.status === 'available' && taken < 3,
+        dream,
+        projectedPayout:
+          match === null
+            ? null
+            : Math.round((letter.fee * (50 + match) * (letter.late ? 9 : 10)) / 1000),
+        trustDelta:
+          change === null ? null : Math.min(100, Math.max(0, letter.trust + change)) - letter.trust,
+      } satisfies CommissionReply;
     },
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },

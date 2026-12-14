@@ -3,6 +3,7 @@ import {
   repairEvent,
   type Api,
   type BookReply,
+  type CommissionReply,
   type Draft,
   type Preferences,
   type Settings,
@@ -263,6 +264,39 @@ export class Workshop {
     }
   }
 
+  order = $state<string | null>(null);
+  terms = $state.raw<CommissionReply | null>(null);
+  letterLoading = $state(false);
+  letterError = $state('');
+  private letterRequest = 0;
+
+  async inspect(order: string | null) {
+    const request = ++this.letterRequest;
+    const current = this.view?.workshop;
+    if (order !== this.order || !order) {
+      this.terms = null;
+      this.letterError = '';
+    }
+    this.order = order;
+    this.letterLoading = !!order;
+    if (!order || !current) return;
+    try {
+      const result = await this.api.commission({ order });
+      if (request !== this.letterRequest) return;
+      // Even 1ORI can refer to a different Workshop between the two reads.
+      if (result.revision !== current.revision || result.letter.id !== order) {
+        if (result.revision > current.revision) void this.refresh();
+        throw new HandlerError(STALE);
+      }
+      this.terms = result;
+      this.letterError = '';
+    } catch (error) {
+      if (request === this.letterRequest) this.letterError = readError(error);
+    } finally {
+      if (request === this.letterRequest) this.letterLoading = false;
+    }
+  }
+
   selection = $state<BookSelection>(null);
   book = $state.raw<BookReply | null>(null);
   bookLoading = $state(false);
@@ -347,6 +381,10 @@ export class Workshop {
           count !== this.view?.count
         )
           this.view = { workshop, count };
+        if (this.order && workshop.revision !== previous?.revision) {
+          const keep = run === priorRun && workshop.letters.some((l) => l.id === this.order);
+          void this.inspect(keep ? this.order : null);
+        }
         if (this.selection === 'morning' && run !== priorRun) void this.readBook(null);
         if (this.selection === 0 && workshop.bookCount !== previous?.bookCount)
           void this.readBook(0);

@@ -1,3 +1,4 @@
+import orion from '../../../tests/commission.json';
 import mended from '../../../tests/repair-loom.json';
 import first from '../../../tests/new-game.json';
 import quiet from '../../../tests/preferences.json';
@@ -396,4 +397,52 @@ describe('Loom repair through the Mock SDK', () => {
       'You cannot do that in this part of the day.',
     );
   });
+});
+
+describe('Commission through the Mock SDK', () => {
+  afterEach(() => localStorage.clear());
+  it('reads only current terms and checks fields before the world and letter', async () => {
+    const sdk = Trick({ id: 'com.juanelojga.dreamsmith' });
+    const api = createApi(sdk);
+    const query = () => api.commission({ order: '1ORI' });
+    expect(await sdk.query('commission')).toEqual({ ok: false, error: 'Missing order.' });
+    await expect(query()).rejects.toThrow('Start or continue a world first.');
+    await api.newGame({ request_id: 'start', revision: 0, replace: false });
+    await expect(query()).rejects.toThrow('That Commission is unavailable.');
+    await api.repairLoom({ request_id: 'repair', revision: 1 });
+    const before = await api.workshop();
+    expect(await query()).toEqual(orion);
+    await expect(api.commission({ order: '1ori' })).rejects.toThrow(
+      'That Commission is unavailable.',
+    );
+    expect(await api.workshop()).toEqual(before);
+  });
+});
+
+it('projects a crafted Commission without disclosing its queued reply or an older dream', async () => {
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  const key = 'mock-' + api.trickId;
+  const workshop = { ...resume, letters: [{ ...weave.letter, reply: 'Not yet' }] };
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      count: 2,
+      workshop,
+      dreams: [
+        { run: 1, ...weave.dream, match: 0 },
+        { run: 2, ...weave.dream },
+      ],
+    }),
+  );
+  expect(await api.commission({ order: '1ORI' })).toEqual({
+    ...orion,
+    revision: 19,
+    letter: weave.letter,
+    canAsk: false,
+    canAccept: false,
+    dream: weave.dream,
+    projectedPayout: 99,
+    trustDelta: 8,
+  });
+  localStorage.clear();
 });

@@ -1,0 +1,166 @@
+<script lang="ts">
+  import { visitors } from '../../backend/catalog-1.json';
+  import type { WorkshopReply } from './lib/api';
+  import type { Workshop } from './lib/workshop.svelte';
+  import ReadError from './ReadError.svelte';
+  import Seal from './Seal.svelte';
+  import Somnara from './Somnara.svelte';
+  import Terms from './Terms.svelte';
+  let {
+    room,
+    save,
+    mail,
+    leave,
+  }: {
+    room: Workshop;
+    save: WorkshopReply;
+    mail: (order: string | null) => void;
+    leave: () => void;
+  } = $props();
+  let free = $derived(
+    3 - save.letters.filter((l) => l.status === 'accepted' || l.status === 'crafted').length,
+  );
+  const names: Record<string, { name: string }> = visitors;
+</script>
+
+<div class="desk" class:reading={room.order !== null}>
+  <section aria-label="Letters" class="inbox">
+    <div class="town"><Somnara /></div>
+    <h1 tabindex="-1">Correspondence</h1>
+    {#if !room.order}<p>{free} of 3 places free</p>{/if}
+    {#if save.letters.length}
+      <ul class="pana-list pana-list--wrap pana-list--divided" role="list">
+        {#each save.letters as letter (letter.id)}
+          <li>
+            <button
+              class="pana-list__item pana-list__item--emphasized"
+              type="button"
+              id={'seal-' + letter.id}
+              aria-current={room.order === letter.id ? 'true' : undefined}
+              onclick={() => mail(letter.id)}
+            >
+              {#if save.settings.scale < 200}<span class="pana-list__start" aria-hidden="true">
+                  <Seal visitor={letter.visitor} />
+                </span>{/if}
+              <span class="pana-list__content">
+                <span class="pana-list__title">{names[letter.visitor].name} · {letter.fee} G</span>
+                <span class="pana-list__description">
+                  Due day {letter.dueDay}{letter.late ? ' · Late' : ''}{save.settings.scale >= 150
+                    ? ' · ' + letter.status
+                    : ''}
+                </span>
+              </span>
+              {#if save.settings.scale < 150}<span class="pana-list__end">
+                  <span class="pana-badge">{letter.status}</span>
+                </span>{/if}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <div class="pana-empty-state">
+        <div class="pana-empty-state__text">
+          <h2 class="pana-empty-state__title">No letters today</h2>
+          <p class="pana-empty-state__description">
+            Return to the Workshop or ask Pana “Where did I leave off?”
+          </p>
+        </div>
+      </div>
+    {/if}
+  </section>
+  {#if room.order}
+    <section aria-label="Commission">
+      {#if room.letterError}
+        <ReadError
+          title="Letter unavailable"
+          error={room.letterError}
+          loading={room.letterLoading}
+          retry={() => room.inspect(room.order)}
+          label="Try again"
+        />
+      {/if}
+      {#if room.terms}
+        {#key room.order}<Terms terms={room.terms} {free} {save} />{/key}
+      {:else if room.letterLoading}
+        <div role="status">
+          Opening the letter…
+          <div aria-busy="true" aria-label="Loading terms">
+            <div
+              class="pana-skeleton"
+              aria-hidden="true"
+              style="--pana-skeleton-width:12rem;--pana-skeleton-height:1rem"
+            ></div>
+          </div>
+        </div>
+      {/if}
+      <div class="actions">
+        <button
+          type="button"
+          id="later"
+          class="pana-button pana-button--secondary"
+          onclick={() => mail(null)}
+        >
+          {room.terms?.letter.status === 'crafted'
+            ? 'Hold until later'
+            : room.terms?.letter.status === 'available'
+              ? 'Later'
+              : 'All letters'}
+        </button>
+      </div>
+    </section>
+  {/if}
+  <div class="exit">
+    <button type="button" id="room" class="pana-button pana-button--secondary" onclick={leave}>
+      Workshop
+    </button>
+  </div>
+</div>
+
+<style>
+  .town {
+    margin-bottom: var(--pana-space-4);
+  }
+  .inbox li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .desk {
+    display: grid;
+    gap: var(--pana-space-4);
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 540px;
+    margin: auto;
+  }
+  h1 {
+    font-family: var(--pana-font-family-serif);
+    font-weight: var(--pana-font-weight-regular);
+    margin: 0 0 var(--pana-space-3);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--pana-space-2);
+    margin-top: var(--pana-space-3);
+  }
+  .reading .inbox {
+    display: none;
+  }
+  @container (min-width:720px) {
+    .desk.reading {
+      max-width: none;
+      grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.25fr);
+      column-gap: 5cqw;
+      align-items: start;
+    }
+    .reading .inbox {
+      display: block;
+    }
+    .reading section:last-of-type {
+      grid-row: 1 / span 2;
+      grid-column: 2;
+    }
+    .reading {
+      grid-template-rows: auto 1fr;
+    }
+  }
+</style>

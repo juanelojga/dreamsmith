@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from saves import OPENING, RESUME, saved_workshop
+from saves import BOOK, OPENING, RESUME, saved_book, saved_workshop
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN = ROOT / "scripts" / "run.sh"
@@ -117,6 +117,35 @@ class Handlers(unittest.TestCase):
                 )
         path.write_text(published)
         self.assertEqual(self.run_handler("QUERY", "workshop"), RESUME)
+
+    def test_book_field_errors_and_unknown_entries(self) -> None:
+        missing = "That celebration is not in the Book of Years."
+        for params, message in (
+            ({}, "Missing entry."),
+            ({"entry": ""}, "entry must be a whole number."),
+            ({"entry": "1.5"}, "entry must be a whole number."),
+            ({"entry": "-1"}, missing),
+            ({"entry": "1"}, missing),
+            ({"entry": "9223372036854775808"}, missing),
+        ):
+            with self.subTest(params=params):
+                self.assertEqual(
+                    self.run_handler("QUERY", "book", **params), {"ok": False, "error": message}
+                )
+        self.assertEqual(self.run_handler("QUERY", "workshop"), OPENING)
+
+    def test_book_survives_replacement(self) -> None:
+        saved_book(self.data)
+        self.env["TRICK_CALLER_ROLE"] = "guest"
+        for _ in range(2):
+            index = self.run_handler("QUERY", "book", entry="0")
+            self.assertEqual([row["id"] for row in index["entries"]], [4, 1])
+            for page in BOOK:
+                self.assertEqual(
+                    self.run_handler("QUERY", "book", entry=str(page["id"])),
+                    {"ok": True, "revision": 19, "entry": page, "entries": []},
+                )
+            self.assertEqual(self.run_handler("QUERY", "workshop"), {**RESUME, "bookCount": 2})
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 

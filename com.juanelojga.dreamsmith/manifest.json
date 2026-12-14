@@ -8,6 +8,7 @@
   "events": {},
   "queries": {
     "overview": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },
-    "workshop": { "params": {}, "handler": "scripts/run.sh", "returns": "object" }
+    "workshop": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },
+    "book": { "params": { "entry": "string" }, "handler": "scripts/run.sh", "returns": "object" }
   }
 }

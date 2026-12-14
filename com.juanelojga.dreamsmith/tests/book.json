@@ -1,0 +1,177 @@
+[
+  {
+    "id": 1,
+    "run": 1,
+    "cycle": 1,
+    "destiny": "Harmony",
+    "emphasis": "Discovery",
+    "illustration": "Harmony",
+    "details": [
+      "Rowan’s red sail floats in the garden pond.",
+      "Orion’s telescope glows above the rooftops."
+    ],
+    "replies": [
+      { "visitor": "ORI", "text": "“I counted a new star.” Light the telescope." },
+      { "visitor": "CLK", "text": "“I took a long lunch.” Add a bench." },
+      { "visitor": "CAR", "text": "“I found a footpath.” Add a sign." },
+      {
+        "visitor": "ROW",
+        "text": "“There was land beyond the edge.” Add an island chart and red sail."
+      },
+      { "visitor": "ELA", "text": "“I kept a swatch.” Tint the gallery." },
+      { "visitor": "MER", "text": "“I almost knew them.” Fog a mirror." },
+      { "visitor": "DRE", "text": "“A leaf unfolded.” Sprout a window box." },
+      { "visitor": "KEE", "text": "“The old stalls are singing.” Raise striped awnings." }
+    ],
+    "recipes": [
+      { "id": 1, "slots": "MEL,MOO,LAU,OCE,PEA" },
+      { "id": 2, "slots": "MOO,OCE,MOO,MEL,STA" },
+      { "id": 3, "slots": "BUD,LAU,INK,OCE,PEA" },
+      { "id": 4, "slots": "ORC,PEA,MEL,BUD,SUN" },
+      { "id": 5, "slots": "MOO,OCE,ORC,MEL,STA" },
+      { "id": 6, "slots": "SHA,KEY,DUS,BEL,MOO" },
+      { "id": 7, "slots": "RAI,MOS,INK,KTE,MOO" },
+      { "id": 8, "slots": "LAU,COI,FOG,IDE,PEA" }
+    ],
+    "discoveries": [
+      "L01",
+      "R01",
+      "R02",
+      "R03",
+      "R04",
+      "R05",
+      "R06",
+      "R07",
+      "R08",
+      "R09",
+      "R10",
+      "R11",
+      "R12",
+      "C01",
+      "C02",
+      "C03",
+      "C04",
+      "C05",
+      "C06",
+      "C07",
+      "C08",
+      "V01",
+      "V02",
+      "V03",
+      "Y01"
+    ],
+    "ledger": [
+      {
+        "day": 1,
+        "opening": 120,
+        "purchases": 0,
+        "revenue": 99,
+        "overhead": 0,
+        "waived": 5,
+        "closing": 219
+      },
+      {
+        "day": 2,
+        "opening": 219,
+        "purchases": 39,
+        "revenue": 203,
+        "overhead": 0,
+        "waived": 5,
+        "closing": 383
+      },
+      {
+        "day": 3,
+        "opening": 383,
+        "purchases": 98,
+        "revenue": 237,
+        "overhead": 5,
+        "waived": 0,
+        "closing": 517
+      },
+      {
+        "day": 4,
+        "opening": 517,
+        "purchases": 72,
+        "revenue": 125,
+        "overhead": 5,
+        "waived": 0,
+        "closing": 565
+      },
+      {
+        "day": 5,
+        "opening": 565,
+        "purchases": 39,
+        "revenue": 118,
+        "overhead": 5,
+        "waived": 0,
+        "closing": 639
+      },
+      {
+        "day": 6,
+        "opening": 639,
+        "purchases": 38,
+        "revenue": 192,
+        "overhead": 5,
+        "waived": 0,
+        "closing": 788
+      }
+    ],
+    "closing": 788,
+    "forecast": {
+      "fits": [0.9166666666666666, 1, 1],
+      "affinity": [26.666666666666668, 19.444444444444443, 6.666666666666667, 0, 40, 0],
+      "prior": [60, 100, 96, 100, 100, 75],
+      "alignment": [100, 0, 0, 0, 0, 0],
+      "scores": [46, 36.66666666666667, 28, 25, 49, 18.75],
+      "leader": "Harmony",
+      "tieBreak": null
+    },
+    "bestDream": {
+      "id": 7,
+      "order": "1ORI",
+      "visitor": "ORI",
+      "recipe": 1,
+      "slots": "MEL,MOO,LAU,OCE,PEA",
+      "day": 1,
+      "traits": [99, 45, 52, 35, 27, 10, 100],
+      "match": 92,
+      "payout": 99
+    },
+    "routes": []
+  },
+  {
+    "id": 4,
+    "run": 1,
+    "cycle": 2,
+    "destiny": "Discovery",
+    "emphasis": "Discovery",
+    "illustration": "Discovery",
+    "details": ["A dotted route leads from the harbor to a new island."],
+    "replies": [],
+    "recipes": [],
+    "discoveries": ["V01", "V02", "V03", "Y01"],
+    "ledger": [
+      {
+        "day": 7,
+        "opening": 788,
+        "purchases": 0,
+        "revenue": 0,
+        "overhead": 5,
+        "waived": 0,
+        "closing": 783
+      }
+    ],
+    "closing": 783,
+    "forecast": {
+      "fits": [0.9166666666666666, 1, 1],
+      "affinity": [26.666666666666668, 19.444444444444443, 6.666666666666667, 0, 40, 0],
+      "prior": [0, 0, 0, 0, 0, 0],
+      "alignment": [100, 0, 0, 0, 0, 0],
+      "scores": [31, 11.666666666666666, 4, 0, 24, 0],
+      "leader": "Discovery",
+      "tieBreak": null
+    },
+    "bestDream": null,
+    "routes": ["forest", "sea", "library"]
+  }
+]

@@ -1,3 +1,5 @@
+import pages from '../../../tests/book.json';
+import type { BookPage, BookReply } from './api';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createApi, type WorkshopReply } from './api';
 import { Workshop } from './workshop.svelte';
@@ -85,4 +87,25 @@ it('polls only while visible, refreshes on return and stops on teardown', async 
   update({ revision: 22 });
   await vi.advanceTimersByTimeAsync(10000);
   expect(store.view?.workshop.revision).toBe(21);
+});
+
+it('keeps the selected page when an earlier Book request finishes late', async () => {
+  let resolve!: (reply: BookReply) => void;
+  const first = new Promise<BookReply>((done) => {
+    resolve = done;
+  });
+  const store = new Workshop({
+    ...createApi({ id: 'dreamsmith', notify: vi.fn(), sendEvent: vi.fn(), query: vi.fn() }),
+    book: ({ entry }) =>
+      entry === '1'
+        ? first
+        : Promise.resolve({ ok: true, revision: 19, entries: [], entry: pages[1] as BookPage }),
+  });
+  const pending = store.readBook(1);
+  expect(store.bookLoading).toBe(true);
+  await store.readBook(4);
+  resolve({ ok: true, revision: 19, entries: [], entry: pages[0] as BookPage });
+  await pending;
+  expect(store.book?.entry?.closing).toBe(783);
+  expect(store.bookLoading).toBe(false);
 });

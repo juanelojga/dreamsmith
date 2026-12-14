@@ -102,3 +102,7 @@ article,
 p {
   margin: 0;
 }
+
+.book-link {
+  margin-top: var(--pana-space-4);
+}

@@ -1,3 +1,4 @@
+import book from '../../tests/book.json';
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, expect, it, vi } from 'vitest';
 import App from './App.svelte';
@@ -94,4 +95,68 @@ it('shows the saved Tree without enabling edits', async () => {
   expect(screen.getByText(/Selected branch.*Growth/)).toBeTruthy();
   expect(screen.getByText(/Sleeping Bud.*Unborn Idea.*Seed/)).toBeTruthy();
   expect(screen.getByText(/Emphasis.*Discovery/)).toBeTruthy();
+});
+
+it('opens the empty Book before play and retries a failed read', async () => {
+  open();
+  const button = await screen.findByRole('button', { name: 'Book of Years' });
+  localStorage.setItem('mockMode', 'error');
+  await fireEvent.click(button);
+  expect(screen.getByRole('status').textContent).toContain('Opening the Book');
+  expect(await screen.findByRole('alert')).toBeTruthy();
+  localStorage.removeItem('mockMode');
+  await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('No celebrations yet')).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: 'Return to title' }));
+  expect(screen.getByText('New game')).toBeTruthy();
+});
+
+it('reads both kinds of celebration and continues the current Workshop', async () => {
+  localStorage.setItem(
+    'mock-' + id,
+    JSON.stringify({ count: 1, workshop: { ...resume, bookCount: 2 }, book }),
+  );
+  open();
+  await fireEvent.click(await screen.findByRole('button', { name: 'Book of Years' }));
+  const latest = await screen.findByRole('button', { name: /Discovery.*Cycle 2/ });
+  await fireEvent.click(latest);
+  expect(await screen.findByText('Sleeping Sea')).toBeTruthy();
+  expect(screen.getByText('Library of Unwritten Books')).toBeTruthy();
+  expect(screen.queryByText(/Best dream/)).toBeNull();
+  await fireEvent.click(screen.getByRole('button', { name: 'All celebrations' }));
+  await fireEvent.click(await screen.findByRole('button', { name: /Harmony.*Cycle 1/ }));
+  expect(await screen.findByText(/788 G.*closing gold/)).toBeTruthy();
+  expect(screen.getByText(/Orion.*92%/)).toBeTruthy();
+  expect(screen.getByText(/Rowan’s red sail/)).toBeTruthy();
+  expect(screen.getAllByText(book[0].replies.at(-1)!.text)).toHaveLength(2);
+  expect(screen.getByText(/25 discoveries/)).toBeTruthy();
+  expect(screen.getByText(/8 recipes/)).toBeTruthy();
+  expect(screen.getByText(/Day 3.*517 G/)).toBeTruthy();
+  expect(screen.getByText(/Harmony.*49/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  expect(screen.getByText(/120 G/)).toBeTruthy();
+  expect(screen.getByText(/Selected ingredient.*Moonlight Fragment/)).toBeTruthy();
+});
+
+it('resumes the current celebration at dawn and opens its page', async () => {
+  const workshop = {
+    ...resume,
+    summary: { ...resume.summary, run: 3, cycle: 2 },
+    draft: { ...resume.draft, scene: '29', selection: '', order: null, slots: '' },
+  };
+  localStorage.setItem(
+    'mock-' + id,
+    JSON.stringify({ count: 1, workshop, book: [...book, { ...book[0], id: 8, run: 3 }] }),
+  );
+  open();
+  await fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+  expect(await screen.findByRole('heading', { name: 'Morning after Midnight' })).toBeTruthy();
+  await fireEvent.click(await screen.findByRole('button', { name: 'Light lanterns' }));
+  expect(screen.getByRole('status').textContent).toContain('lanterns');
+  await fireEvent.click(screen.getByRole('button', { name: 'Open Book page' }));
+  expect(await screen.findByText('Workshop 3 · Cycle 1')).toBeTruthy();
+  expect(screen.getByRole('img', { name: /lantern walk/ })).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  expect(screen.getByRole('heading', { name: 'Workshop stations' })).toBeTruthy();
+  expect(screen.queryByText('Morning after Midnight')).toBeNull();
 });

@@ -1,5 +1,11 @@
-import { HandlerError, type Api, type Draft, type WorkshopReply } from './api';
+import { HandlerError, type Api, type BookReply, type Draft, type WorkshopReply } from './api';
 import type { Result } from './sdk';
+
+export type BookSelection = number | 'morning' | null;
+
+function readError(error: unknown) {
+  return error instanceof HandlerError ? error.message : 'Check your connection and try again.';
+}
 
 interface View {
   workshop: WorkshopReply;
@@ -16,6 +22,43 @@ export class Workshop {
   private revision = 0;
 
   constructor(private api: Api) {}
+
+  selection = $state<BookSelection>(null);
+  book = $state.raw<BookReply | null>(null);
+  bookLoading = $state(false);
+  bookError = $state('');
+  private bookRequest = 0;
+
+  async readBook(selection: BookSelection) {
+    const request = ++this.bookRequest;
+    if (this.selection !== selection) {
+      this.book = null;
+      this.bookError = '';
+    }
+    this.selection = selection;
+    this.bookLoading = selection !== null;
+    if (selection === null) return;
+    try {
+      if (selection === 'morning') {
+        const summary = this.view?.workshop.summary;
+        const { entries } = await this.api.book({ entry: '0' });
+        if (request !== this.bookRequest) return;
+        const latest = entries.find(
+          (page) => page.run === summary?.run && page.cycle === summary.cycle - 1,
+        );
+        if (!latest) throw new HandlerError('That celebration is not in the Book of Years.');
+        selection = latest.id;
+      }
+      const result = await this.api.book({ entry: String(selection) });
+      if (request !== this.bookRequest) return;
+      this.book = result;
+      this.bookError = '';
+    } catch (error) {
+      if (request === this.bookRequest) this.bookError = readError(error);
+    } finally {
+      if (request === this.bookRequest) this.bookLoading = false;
+    }
+  }
 
   afterEvent(result: Result & { revision: number }) {
     if (result.ok) {
@@ -64,10 +107,11 @@ export class Workshop {
           count !== this.view?.count
         )
           this.view = { workshop, count };
+        if (this.selection === 'morning' && run !== priorRun) void this.readBook(null);
+        if (this.selection === 0 && workshop.bookCount !== previous?.bookCount)
+          void this.readBook(0);
       } catch (error) {
-        if (!this.again)
-          this.error =
-            error instanceof HandlerError ? error.message : 'Check your connection and try again.';
+        if (!this.again) this.error = readError(error);
       }
     } while (this.again);
   }

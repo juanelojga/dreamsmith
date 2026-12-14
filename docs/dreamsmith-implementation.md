@@ -204,6 +204,8 @@ At night, A15 rechecks readiness, completeness, stock, late acknowledgement, exp
 
 Freeze the Book page after final replies and overhead, before new allowances and offers. Include cycle, illustration, authored replies, earned details, recipes, discovery IDs, ledger, balance, forecast and emphasis. Select the best dream delivered this cycle by match, payout, then earliest dream ID. A route-only cycle shows its three routes. Q09 lists newest first for entry 0 and reads a frozen page by positive ID.
 
+**Book format 1.** See the [two example pages](../com.juanelojga.dreamsmith/tests/book.json). Q09 lists only the five columns `id, run, cycle, destiny, emphasis` in descending entry ID order. Store the remaining fields in `years.snapshot` with `format_version = 1`. Each page uses catalog 1 for the illustration key (a domain), translated names and authored reply text. Record replies in delivery order, with the closing letter last. Keep only public town details. Freeze each day's ledger totals, the final balance, ordered forecast vectors and tie reason. Record the winning delivered dream with its visitor and payout, or null and the three route IDs. The response combines the five columns with those saved fields. Its revision belongs to the current profile.
+
 Keep stock, trust, recipes, knowledge, carried work, settings, preferences, landmarks and active threads. Increment day and cycle. Reset deliveries, distinct routes, influence, barter, Tree progress, reserve and Tree draft. Preserve earned inventory. A repeated destiny adds windows to its landmark. Record the win count. Continue from scene 29 into the same Workshop.
 
 ### Scene ownership

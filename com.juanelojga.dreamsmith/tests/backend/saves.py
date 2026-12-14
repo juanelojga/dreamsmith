@@ -33,3 +33,23 @@ def saved_workshop(data: Path, version: str = "1") -> None:
             INSERT INTO drafts VALUES (2,'17','MOO','1ORI','MEL,MOO,LAU,-,-','');
         """)
     conn.close()
+
+
+BOOK = json.loads((Path(__file__).parents[1] / "book.json").read_text())
+
+
+def saved_book(data: Path) -> None:
+    saved_workshop(data)
+    with sqlite3.connect(data / "data.db") as conn:
+        conn.execute("DELETE FROM years")
+        for page in BOOK:
+            header = ("id", "run", "cycle", "destiny", "emphasis")
+            snapshot = {k: v for k, v in page.items() if k not in header}
+            # Unrelated fields must never escape, even inside a recorded object.
+            snapshot["privateContext"] = "private"
+            snapshot["ledger"] = [{**day, "generated": "private"} for day in page["ledger"]]
+            conn.execute(
+                "INSERT INTO years VALUES (?,?,?,?,?,?,1)",
+                (*(page[k] for k in header), json.dumps(snapshot)),
+            )
+    conn.close()

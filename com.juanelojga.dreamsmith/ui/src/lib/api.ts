@@ -56,6 +56,61 @@ export interface WorkshopReply extends Result {
   nextStep: string;
 }
 
+export type Destiny = keyof typeof import('../../../backend/catalog-1.json').domains;
+
+export interface Celebration {
+  id: number;
+  run: number;
+  cycle: number;
+  destiny: Destiny;
+  emphasis: 'Growth' | 'Discovery' | 'Renewal';
+}
+
+export interface BookPage extends Celebration {
+  illustration: Destiny;
+  details: string[];
+  replies: { visitor: string; text: string }[];
+  recipes: { id: number; slots: string }[];
+  discoveries: string[];
+  ledger: {
+    day: number;
+    opening: number;
+    revenue: number;
+    purchases: number;
+    overhead: number;
+    waived: number;
+    closing: number;
+  }[];
+  closing: number;
+  forecast: {
+    fits: number[];
+    affinity: number[];
+    prior: number[];
+    alignment: number[];
+    scores: number[];
+    leader: Destiny;
+    tieBreak: string | null;
+  };
+  bestDream: {
+    id: number;
+    order: string;
+    visitor: string;
+    recipe: number;
+    slots: string;
+    day: number;
+    traits: number[];
+    match: number;
+    payout: number;
+  } | null;
+  routes: string[];
+}
+
+export interface BookReply extends Result {
+  revision: number;
+  entries: Celebration[];
+  entry: BookPage | null;
+}
+
 // pana:types (npm run trick:add inserts reply types above this line)
 
 export class HandlerError extends Error {}
@@ -72,6 +127,7 @@ export function createApi(trick: TrickSdk) {
     trickId: trick.id,
     overview: async () => (await call(trick.query<Result & { count: number }>('overview'))).count,
     workshop: () => call(trick.query<WorkshopReply>('workshop')),
+    book: (input: { entry: string }) => call(trick.query<BookReply>('book', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

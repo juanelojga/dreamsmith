@@ -451,6 +451,90 @@ def workshop() -> Result:
         }
 
 
+MAX_DOMAIN_SCORE = 100
+
+
+def read_forecast(data: dict[str, Any], destiny: str) -> dict[str, Any]:
+    require(data["leader"] == destiny)
+    require(data["tieBreak"] is None or isinstance(data["tieBreak"], str))
+    forecast = {"leader": destiny, "tieBreak": data["tieBreak"]}
+    for key in ("fits", "affinity", "prior", "alignment", "scores"):
+        values = data[key]
+        require(isinstance(values, list))
+        require(len(values) == len(BRANCHES if key == "fits" else DOMAINS))
+        require(all(type(n) in (int, float) and 0 <= n <= MAX_DOMAIN_SCORE for n in values))
+        forecast[key] = values
+    return forecast
+
+
+def read_page(row: sqlite3.Row) -> dict[str, Any]:
+    """Version 1 is a public record. Never merge arbitrary snapshot or story fields."""
+    require(row["format_version"] == 1)
+    catalog = load_catalog("1")
+    snapshot = json.loads(row["snapshot"], object_pairs_hook=unique_fields)
+    require(row["destiny"] in DOMAINS and row["emphasis"] in BRANCHES)
+    require(snapshot["illustration"] in DOMAINS and type(snapshot["closing"]) is int)
+    for key in ("details", "discoveries", "routes", "replies", "recipes", "ledger"):
+        require(isinstance(snapshot[key], list))
+    require(all(isinstance(text, str) for text in snapshot["details"]))
+    require(set(snapshot["discoveries"]) <= catalog["discoveries"].keys())
+    for reply in snapshot["replies"]:
+        require(reply["text"] in catalog["visitors"][reply["visitor"]]["replies"])
+    dream = snapshot["bestDream"]
+    if dream is None:
+        require(sorted(snapshot["routes"]) == sorted(catalog["routes"]))
+    else:
+        require(not snapshot["routes"] and dream["visitor"] in catalog["visitors"])
+        require(isinstance(dream["order"], str))
+        require(all(type(dream[k]) is int for k in ("id", "recipe", "day", "match", "payout")))
+        validate_vector(dream["traits"])
+    for recipe in [*snapshot["recipes"], *([dream] if dream else [])]:
+        slots = recipe["slots"].split(",")
+        require(type(recipe["id"]) is int and len(slots) == LOOM_SOCKETS)
+        require(set(slots) <= catalog["ingredients"].keys())
+    amounts = ("day", "opening", "revenue", "purchases", "overhead", "waived", "closing")
+    require(all(type(day[k]) is int for day in snapshot["ledger"] for k in amounts))
+    return {
+        **{k: row[k] for k in ("id", "run", "cycle", "destiny", "emphasis")},
+        **{k: snapshot[k] for k in ("illustration", "details", "discoveries", "closing", "routes")},
+        "replies": [{"visitor": r["visitor"], "text": r["text"]} for r in snapshot["replies"]],
+        "recipes": [{"id": r["id"], "slots": r["slots"]} for r in snapshot["recipes"]],
+        "ledger": [{k: day[k] for k in amounts} for day in snapshot["ledger"]],
+        "forecast": read_forecast(snapshot["forecast"], row["destiny"]),
+        "bestDream": None
+        if dream is None
+        else {
+            k: dream[k]
+            for k in (
+                "id",
+                "order",
+                "visitor",
+                "recipe",
+                "slots",
+                "day",
+                "traits",
+                "match",
+                "payout",
+            )
+        },
+    }
+
+
+@trick.handler("book")
+def book() -> Result:
+    entry = trick.param("entry", int)
+    with trick.db() as conn:
+        revision = conn.execute("SELECT revision FROM profile WHERE id=1").fetchone()[0]
+        if entry == 0:
+            rows = conn.execute("SELECT id,run,cycle,destiny,emphasis FROM years ORDER BY id DESC")
+            return {"revision": revision, "entries": [dict(row) for row in rows], "entry": None}
+        # Bind decimal text so even an out-of-range ID is a miss in SQLite.
+        row = conn.execute("SELECT * FROM years WHERE id=? AND id>0", (str(entry),)).fetchone()
+        if row is None:
+            raise Fail("That celebration is not in the Book of Years.")
+        return {"revision": revision, "entries": [], "entry": read_page(row)}
+
+
 # pana:handlers (npm run trick:add inserts new handlers above this line)
 
 

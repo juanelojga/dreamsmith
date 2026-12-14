@@ -1,5 +1,6 @@
 """Workshop queries against an isolated Pana data directory."""
 
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -7,7 +8,7 @@ from pathlib import Path
 
 from app import trick
 from pana_trick import Trick
-from saves import OPENING, RESUME, saved_workshop
+from saves import BOOK, OPENING, RESUME, saved_book, saved_workshop
 
 
 class WorkshopTest(unittest.TestCase):
@@ -65,3 +66,78 @@ class WorkshopTest(unittest.TestCase):
             conn.close()
             expected = {**RESUME, "draft": {**RESUME["draft"], "scene": "04", "selection": ""}}
             self.assertEqual(trick.call("workshop", app_support=data), expected)
+
+
+class BookTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.data = Path(tmp.name)
+
+    def test_empty_book_before_play(self) -> None:
+        self.assertEqual(
+            trick.call("book", app_support=self.data, params={"entry": "0"}),
+            {"ok": True, "revision": 0, "entries": [], "entry": None},
+        )
+        self.assertEqual(trick.call("workshop", app_support=self.data), OPENING)
+
+    def test_book_lists_all_workshops_in_seal_order(self) -> None:
+        trick.call("overview", app_support=self.data)
+        saved_workshop(self.data)
+        with sqlite3.connect(self.data / "data.db") as conn:
+            conn.executescript("""
+                INSERT INTO years VALUES (4,1,2,'Harmony','Renewal','{}',1);
+                INSERT INTO years VALUES (9,2,1,'Discovery','Growth','{}',1);
+            """)
+        conn.close()
+        self.assertEqual(
+            trick.call("book", app_support=self.data, params={"entry": "0"}),
+            {
+                "ok": True,
+                "revision": 19,
+                "entry": None,
+                "entries": [
+                    {"id": 9, "run": 2, "cycle": 1, "destiny": "Discovery", "emphasis": "Growth"},
+                    {"id": 4, "run": 1, "cycle": 2, "destiny": "Harmony", "emphasis": "Renewal"},
+                    {"id": 1, "run": 1, "cycle": 1, "destiny": "Harmony", "emphasis": "Growth"},
+                ],
+            },
+        )
+
+    def test_book_reopens_frozen_pages_without_replaying_rewards(self) -> None:
+        trick.call("overview", app_support=self.data)
+        saved_book(self.data)
+        for page in [*BOOK, *BOOK]:
+            self.assertEqual(
+                trick.call("book", app_support=self.data, params={"entry": str(page["id"])}),
+                {"ok": True, "revision": 19, "entry": page, "entries": []},
+            )
+            self.assertEqual(
+                trick.call("workshop", app_support=self.data), {**RESUME, "bookCount": 2}
+            )
+            self.assertEqual(
+                trick.call("overview", app_support=self.data), {"ok": True, "count": 1}
+            )
+
+    def test_book_incompatible_pages_are_retryable_and_isolated(self) -> None:
+        trick.call("overview", app_support=self.data)
+        saved_book(self.data)
+        for version, path, bad in (
+            (2, "$.closing", "788"),
+            (1, "$.details", '[{"personal":"private"}]'),
+            (1, "$.replies[0].text", '"generated story"'),
+            (1, "$.forecast.scores", "[]"),
+        ):
+            with self.subTest(path=path), sqlite3.connect(self.data / "data.db") as conn:
+                conn.execute(
+                    "UPDATE years SET format_version=?,snapshot=json_set(?,?,json(?)) WHERE id=1",
+                    (version, json.dumps(BOOK[0]), path, bad),
+                )
+            conn.close()
+            self.assertEqual(
+                trick.call("book", app_support=self.data, params={"entry": "1"}),
+                {"ok": False, "error": "Something went wrong. Try again."},
+            )
+            self.assertEqual(
+                trick.call("book", app_support=self.data, params={"entry": "4"})["entry"], BOOK[1]
+            )

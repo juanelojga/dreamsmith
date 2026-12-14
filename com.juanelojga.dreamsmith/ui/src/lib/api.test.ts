@@ -1,3 +1,4 @@
+import first from '../../../tests/new-game.json';
 import quiet from '../../../tests/preferences.json';
 import book from '../../../tests/book.json';
 import weave from '../../../tests/weave.json';
@@ -240,5 +241,77 @@ describe('Receipt lookup through the Mock SDK', () => {
         'Only the Workshop owner can use this feature.',
       );
     expect((await owner.receipt({ request_id: 'taste' })).result).toEqual(ack);
+  });
+});
+
+describe('New game through the Mock SDK', () => {
+  afterEach(() => localStorage.clear());
+  const sdk = Trick({ id: 'com.juanelojga.dreamsmith' });
+  const api = createApi(sdk);
+  const start = { request_id: 'first', revision: 0, replace: false };
+
+  it('starts once and checks identity, revision and confirmation in order', async () => {
+    expect(await api.newGame(start)).toEqual(first);
+    expect(await api.workshop()).toEqual({
+      ...opening,
+      revision: 1,
+      summary: first.summary,
+      draft: first.draft,
+      influence: [0, 0, 0, 0, 0, 0],
+      nextStep: 'Mend the Loom.',
+    });
+    for (const [fields, error] of [
+      [{ replace: undefined }, 'Missing replace.'],
+      [{ replace: 1 }, 'replace must be true or false.'],
+      [{ request_id: ' ' }, 'A request ID is required.'],
+      [{ replace: true }, 'This request was already used for a different action.'],
+      [{ request_id: 'other' }, 'The Workshop changed. Review it and try again.'],
+      [{ request_id: 'unsafe', revision: 1 }, 'Confirm before replacing your current world.'],
+    ] as const) {
+      expect(await sdk.sendEvent('new_game', { ...start, ...fields })).toEqual({
+        ok: false,
+        error,
+      });
+    }
+    await expect(
+      api.preferences({ ...quiet.settings, request_id: 'first', revision: 0 }),
+    ).rejects.toThrow('This request was already used for a different action.');
+    await api.preferences({ ...quiet.settings, request_id: 'quiet', revision: 1 });
+    expect(await api.newGame(start)).toEqual(first);
+    expect(await api.receipt({ request_id: 'first' })).toEqual({
+      ok: true,
+      revision: 2,
+      found: true,
+      event: 'new_game',
+      result: first,
+    });
+  });
+
+  it('replaces only the active Workshop, preserving settings, dreams and pages', async () => {
+    localStorage.setItem(
+      'mock-' + sdk.id,
+      JSON.stringify({ count: 1, workshop: { ...resume, bookCount: 2 }, book }),
+    );
+    const request = { request_id: 'restart', revision: 19, replace: true };
+    const summary = { ...first.summary, run: 3 };
+    expect(await api.newGame(request)).toEqual({
+      ...first,
+      request_id: 'restart',
+      revision: 20,
+      run: 3,
+      summary,
+    });
+    expect(await api.workshop()).toEqual({
+      ...opening,
+      revision: 20,
+      summary,
+      draft: first.draft,
+      influence: [0, 0, 0, 0, 0, 0],
+      nextStep: 'Mend the Loom.',
+      settings: resume.settings,
+      bookCount: 2,
+    });
+    expect(await api.overview()).toBe(1);
+    expect((await api.book({ entry: '1' })).entry).toEqual(book[0]);
   });
 });

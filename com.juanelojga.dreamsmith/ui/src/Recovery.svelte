@@ -40,7 +40,11 @@
       <div class="pana-banner__content">
         <div class="pana-banner__title">
           {#if state.phase === 'confirmed'}
-            {result?.dream ? 'Dream woven' : 'Save confirmed'}
+            {#if state.event === 'new_game'}
+              Workshop started
+            {:else}
+              {result?.dream ? 'Dream woven' : 'Save confirmed'}
+            {/if}
           {:else if state.phase === 'failed'}
             Review your action
           {:else if state.phase === 'uncertain'}
@@ -51,6 +55,8 @@
         </div>
         {#if 'message' in state}
           <div class="pana-banner__description">{state.message}</div>
+        {:else if result?.run}
+          <div class="pana-banner__description">Workshop {result.run} · First morning</div>
         {:else if result?.dream}
           <div class="pana-banner__description">
             Dream {result.dream.id} · {result.dream.match}% match

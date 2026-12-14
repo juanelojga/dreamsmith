@@ -167,7 +167,33 @@ export class Workshop {
   private async confirm(intent: Intent, result: EventResult, recovered: boolean) {
     this.recovery = { phase: 'confirmed', event: intent.event, result, recovered };
     await this.afterEvent(result);
+    // If the read failed, the previous Workshop is no longer safe to continue.
+    if (
+      intent.event === 'new_game' &&
+      result.run &&
+      result.run > (this.view?.workshop.summary?.run ?? 0)
+    ) {
+      this.edits = null;
+      this.view = null;
+    }
     this.intent = null;
+  }
+
+  async newGame(reviewed: WorkshopReply) {
+    if (this.spendingFrozen) return;
+    if (reviewed.revision !== this.view?.workshop.revision) {
+      this.recovery = { phase: 'failed', message: STALE };
+      return;
+    }
+    await this.submit(
+      'new_game',
+      {
+        request_id: crypto.randomUUID(),
+        revision: reviewed.revision,
+        replace: reviewed.summary !== null,
+      },
+      this.api.newGame,
+    );
   }
 
   beginSettings(keepEdits = false) {

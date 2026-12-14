@@ -7,6 +7,8 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 
 OPENING = json.loads((Path(__file__).parents[1] / "opening.json").read_text())
+FIRST = json.loads((Path(__file__).parents[1] / "new-game.json").read_text())
+START = {"request_id": "first", "revision": 0, "replace": False}
 RESUME = json.loads((Path(__file__).parents[1] / "resume.json").read_text())
 QUIET = json.loads((Path(__file__).parents[1] / "preferences.json").read_text())
 PREFERENCES = {"request_id": "quiet", "revision": 0, **QUIET["settings"]}

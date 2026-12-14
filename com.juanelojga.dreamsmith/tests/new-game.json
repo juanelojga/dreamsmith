@@ -1,0 +1,31 @@
+{
+  "ok": true,
+  "request_id": "first",
+  "revision": 1,
+  "summary": {
+    "run": 1,
+    "status": "active",
+    "day": 1,
+    "cycle": 1,
+    "phase": "morning",
+    "gold": 120,
+    "ap": 6,
+    "repaired": false
+  },
+  "changes": {
+    "gold": 0,
+    "ap": 6,
+    "stock": [
+      { "item": "MOO", "quantity": 2 },
+      { "item": "MEL", "quantity": 2 },
+      { "item": "OCE", "quantity": 2 },
+      { "item": "PEA", "quantity": 2 },
+      { "item": "LAU", "quantity": 2 },
+      { "item": "BUD", "quantity": 2 }
+    ],
+    "discoveries": [],
+    "trust": 0
+  },
+  "run": 1,
+  "draft": { "scene": "02", "selection": "", "order": null, "slots": "", "tree": "" }
+}

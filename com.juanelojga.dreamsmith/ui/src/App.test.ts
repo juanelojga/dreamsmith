@@ -1,6 +1,6 @@
 import book from '../../tests/book.json';
 import weave from '../../tests/weave.json';
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import { createApi } from './lib/api';
@@ -23,15 +23,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('announces opening, then names stations without offering unavailable actions', async () => {
+it('announces opening and starts a first morning without a replacement prompt', async () => {
   open();
   expect(screen.getByRole('status').textContent).toContain('Opening');
   expect(screen.getByLabelText('Loading the Workshop').getAttribute('aria-busy')).toBe('true');
-  expect(await screen.findByRole('heading', { name: 'New game' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { name: 'Open your Workshop' })).toBeTruthy();
   expect(screen.getByText(/0 dreams woven/)).toBeTruthy();
   expect(screen.getByText('Loom')).toBeTruthy();
   expect(screen.getByText(/3 deliveries or 2/)).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'New game' })).toBeNull();
+  const start = screen.getByRole<HTMLButtonElement>('button', { name: 'New game' });
+  await fireEvent.click(start);
+  expect(start.disabled).toBe(true);
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  const morning = await screen.findByRole('heading', { name: 'First morning' });
+  await waitFor(() => expect(document.activeElement).toBe(morning));
+  expect(screen.getByText(/120 G · 6 of 6 AP/)).toBeTruthy();
+  expect(screen.getByText(/Mend the Loom/)).toBeTruthy();
+  expect(screen.getByText(/Moonlight Fragment × 2/)).toBeTruthy();
+  cleanup();
+  open();
+  expect(await screen.findByRole('button', { name: 'Continue' })).toBeTruthy();
 });
 
 it('retries a failed first read without claiming an empty save', async () => {
@@ -114,7 +125,7 @@ beforeAll(async () => {
     this.dispatchEvent(new Event('close'));
   };
   const controls = import.meta.glob(
-    '../../../vendor/pana-design-system/design/components/{dialog,bottomsheet,slider,textinput}/*.js',
+    '../../../vendor/pana-design-system/design/components/{dialog,alertdialog,bottomsheet,slider,textinput}/*.js',
   );
   await Promise.all(Object.values(controls).map((load) => load()));
 });
@@ -354,4 +365,42 @@ it('keeps all five choices through Check again and shows the dream beside the li
   await screen.findByText(/102 G/);
   expect(screen.queryByText(/92% match/)).toBeNull();
   expect(send).toHaveBeenCalledTimes(2);
+});
+
+it('reviews the current turn, cancels safely and replaces only after explicit confirmation', async () => {
+  save(resume, 1);
+  open();
+  const start = await screen.findByRole('button', { name: 'New game' });
+  await fireEvent.click(start);
+  const dialog = screen.getByRole<HTMLDialogElement>('alertdialog');
+  expect(dialog.textContent).toMatch(/Day 1 · morning · Cycle 1/);
+  expect(dialog.textContent).toMatch(/settings.*lifetime.*Book of Years/);
+  expect(screen.getByRole('button', { name: 'Keep playing' }).hasAttribute('autofocus')).toBe(true);
+  // jsdom lacks native dialog form submission. Simulate the browser's close result.
+  dialog.returnValue = 'cancel';
+  dialog.close();
+  await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  expect(screen.getByText('Current Commission')).toBeTruthy();
+  await fireEvent.click(screen.getByRole('button', { name: 'Return to title' }));
+  await fireEvent.click(screen.getByRole('button', { name: 'New game' }));
+  const review = screen.getByRole<HTMLDialogElement>('alertdialog');
+  review.returnValue = 'confirm';
+  review.close();
+  const morning = await screen.findByRole('heading', { name: 'First morning' });
+  await waitFor(() => expect(document.activeElement).toBe(morning));
+  expect(screen.queryByText('Current Commission')).toBeNull();
+  expect(screen.getByText(/1 dream woven/)).toBeTruthy();
+});
+
+it('invalidates an open review when chat changes the Workshop', async () => {
+  save(resume, 1);
+  open();
+  await fireEvent.click(await screen.findByRole('button', { name: 'New game' }));
+  save({ ...resume, revision: 20, summary: { ...resume.summary, day: 2 } }, 1);
+  changed();
+  expect(await screen.findByText('The Workshop changed. Review it and try again.')).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Start over' }).disabled).toBe(true);
+  screen.getByRole<HTMLDialogElement>('alertdialog').close();
+  await fireEvent.click(screen.getByRole('button', { name: 'New game' }));
+  expect(screen.getByRole('alertdialog').textContent).toContain('Day 2');
 });

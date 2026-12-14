@@ -2,6 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import Settings from './Settings.svelte';
+  import ReplaceWorkshop from './ReplaceWorkshop.svelte';
   import Icon from './lib/Icon.svelte';
   import type { Api } from './lib/api';
   import Book from './Book.svelte';
@@ -33,6 +34,21 @@
   let savedSettings = $state(false);
   let chapter = $derived(summary ? [summary.run, summary.cycle, draft?.scene].join('/') : '');
   let dismissed = $state('');
+
+  let lastStart: string | undefined;
+  $effect(() => {
+    const outcome = room.recovery;
+    if (outcome?.phase !== 'confirmed' || outcome.event !== 'new_game') return;
+    const { run, request_id } = outcome.result;
+    if (!run || run !== summary?.run || request_id === lastStart) return;
+    lastStart = request_id;
+    if (room.selection !== null) return;
+    opened = run;
+    void tick().then(() => {
+      if (document.activeElement === document.body)
+        document.querySelector<HTMLElement>('#checkpoint h2')?.focus();
+    });
+  });
 
   function resume(run: number) {
     if (!inside && dismissed !== chapter) {
@@ -162,15 +178,25 @@
           {:else}
             <div class="pana-empty-state">
               <div class="pana-empty-state__text">
-                <h1 tabindex="-1" class="pana-empty-state__title">New game</h1>
+                <h1 tabindex="-1" class="pana-empty-state__title">Open your Workshop</h1>
                 <p class="pana-empty-state__description">
-                  {count ? 'Your earlier dreams still count.' : 'The Loom awaits its first dream.'}
-                  Starting a game is coming later. Ask Pana “How many dreams have I woven?”
+                  Choose New game or ask Pana “Start a new Workshop.”
                 </p>
+              </div>
+              <div class="pana-empty-state__actions">
+                <button
+                  type="button"
+                  class="pana-button pana-button--primary"
+                  disabled={room.spendingFrozen}
+                  onclick={() => room.newGame(save!)}
+                >
+                  New game
+                </button>
               </div>
             </div>
           {/if}
           <div class="book-link">
+            {#if summary && !inside}<ReplaceWorkshop {room} {save} />{/if}
             <button
               type="button"
               id="open-book"

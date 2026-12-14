@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { starterStock } from './lib/starters';
   import type { Draft, Letter } from './lib/api';
   import { ingredients, visitors, scenes, routes } from '../../backend/catalog-1.json';
 
@@ -32,7 +33,17 @@
 </script>
 
 {#if draft}
-  <h2>{destinations[draft.scene]?.title ?? 'Workshop'}</h2>
+  <h2 tabindex="-1">{destinations[draft.scene]?.title ?? 'Workshop'}</h2>
+  {#if draft.scene === '02'}
+    <article>
+      <h3>Starter jars</h3>
+      <ul class="jars">
+        {#each starterStock as jar (jar.item)}
+          <li>{ingredient(jar.item)} × {jar.quantity}</li>
+        {/each}
+      </ul>
+    </article>
+  {/if}
   {#if draft.selection}<p>{selection(draft.selection)}</p>{/if}
   {#if draft.slots}
     <p>{draft.slots.split(',').map(ingredient).join(' · ')}</p>
@@ -68,4 +79,15 @@
     {#if letter.reply}<p>{letter.reply}</p>{/if}
   </article>
 {/each}
-<p>Saved progress is read-only in this version.</p>
+{#if draft?.scene !== '02'}<p>Saved progress is read-only in this version.</p>{/if}
+
+<style>
+  .jars {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: var(--pana-space-1) var(--pana-space-3);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  }
+</style>

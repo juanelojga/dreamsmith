@@ -1,6 +1,6 @@
 import book from '../../tests/book.json';
 import weave from '../../tests/weave.json';
-import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import { createApi } from './lib/api';
@@ -35,7 +35,8 @@ it('announces opening and starts a first morning without a replacement prompt', 
   await fireEvent.click(start);
   expect(start.disabled).toBe(true);
   expect(screen.queryByRole('alertdialog')).toBeNull();
-  expect(await screen.findByRole('heading', { name: 'First morning' })).toBeTruthy();
+  const morning = await screen.findByRole('heading', { name: 'First morning' });
+  await waitFor(() => expect(document.activeElement).toBe(morning));
   expect(screen.getByText(/120 G · 6 of 6 AP/)).toBeTruthy();
   expect(screen.getByText(/Mend the Loom/)).toBeTruthy();
   expect(screen.getByText(/Moonlight Fragment × 2/)).toBeTruthy();
@@ -385,7 +386,8 @@ it('reviews the current turn, cancels safely and replaces only after explicit co
   const review = screen.getByRole<HTMLDialogElement>('alertdialog');
   review.returnValue = 'confirm';
   review.close();
-  expect(await screen.findByRole('heading', { name: 'First morning' })).toBeTruthy();
+  const morning = await screen.findByRole('heading', { name: 'First morning' });
+  await waitFor(() => expect(document.activeElement).toBe(morning));
   expect(screen.queryByText('Current Commission')).toBeNull();
   expect(screen.getByText(/1 dream woven/)).toBeTruthy();
 });

@@ -44,25 +44,27 @@
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll the review at large text sizes.) -->
     <div
-      class="pana-dialog__content pana-dialog__prose"
+      class="pana-dialog__content"
       id="replace-detail"
       role="region"
       aria-label="What changes"
       tabindex="0"
     >
-      {#if turn}
-        <p><strong>Day {turn.day} · {turn.phase} · Cycle {turn.cycle}</strong></p>
-        <p>
-          Starting over erases your progress, drafts and personalized stories. Story choices are
-          cleared and storytelling turns off.
-        </p>
-        <p>You keep your settings, lifetime dream count and Book of Years pages.</p>
-      {/if}
-      {#if changed && reviewed}
-        <p role="alert">The Workshop changed. Review it and try again.</p>
-      {:else if room.error}
-        <p role="alert">{room.error}</p>
-      {/if}
+      <div class="review">
+        {#if turn}
+          <p><strong>Day {turn.day} · {turn.phase} · Cycle {turn.cycle}</strong></p>
+          <p>
+            Starting over erases your progress, drafts and personalized stories. Story choices are
+            cleared and storytelling turns off.
+          </p>
+          <p>You keep your settings, lifetime dream count and Book of Years pages.</p>
+        {/if}
+        {#if changed && reviewed}
+          <p role="alert">The Workshop changed. Review it and try again.</p>
+        {:else if room.error}
+          <p role="alert">{room.error}</p>
+        {/if}
+      </div>
     </div>
     <div class="pana-dialog__footer">
       <!-- svelte-ignore a11y_autofocus (The safe option must receive initial focus.) -->
@@ -79,3 +81,10 @@
     </div>
   </form>
 </dialog>
+
+<style>
+  .review {
+    display: grid;
+    gap: var(--pana-space-3);
+  }
+</style>

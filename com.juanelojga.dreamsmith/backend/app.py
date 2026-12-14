@@ -500,7 +500,7 @@ def commit_event(
     request_id: str,
     revision: int,
     fields: dict[str, Any],
-    apply: Callable[[sqlite3.Connection, int | None, dict[str, Any]], dict[str, object]],
+    apply: Callable[[sqlite3.Connection, sqlite3.Row, dict[str, Any]], dict[str, object]],
 ) -> Result:
     if not request_id.strip():
         raise Fail("A request ID is required.")
@@ -517,7 +517,7 @@ def commit_event(
         profile = conn.execute("SELECT * FROM profile WHERE id=1").fetchone()
         if profile["revision"] != revision:
             raise Fail("The Workshop changed. Review it and try again.")
-        outcome = apply(conn, profile["current_run"], fields)
+        outcome = apply(conn, profile, fields)
         conn.execute("UPDATE profile SET revision=revision+1 WHERE id=1")
         result = {"ok": True, "request_id": request_id, "revision": revision + 1, **outcome}
         conn.execute(
@@ -543,10 +543,11 @@ def preferences() -> Result:
 
 
 def save_settings(
-    conn: sqlite3.Connection, run: int | None, settings: dict[str, Any]
+    conn: sqlite3.Connection, profile: sqlite3.Row, settings: dict[str, Any]
 ) -> dict[str, object]:
     if error := settings_error(settings):
         raise Fail(error)
+    run = profile["current_run"]
     summary = resume(conn, run)["summary"] if run is not None else None
     conn.execute("UPDATE profile SET settings=? WHERE id=1", (json.dumps(settings),))
     return {
@@ -662,8 +663,10 @@ def new_game() -> Result:
 
 
 def start_workshop(
-    conn: sqlite3.Connection, previous: int | None, fields: dict[str, Any]
+    conn: sqlite3.Connection, profile: sqlite3.Row, fields: dict[str, Any]
 ) -> dict[str, object]:
+    read_settings(profile["settings"])
+    previous = profile["current_run"]
     if previous is not None:
         if not fields["replace"]:
             raise Fail("Confirm before replacing your current world.")
@@ -692,7 +695,11 @@ def start_workshop(
         "INSERT INTO visitors(run,visitor,trust,clue_known) VALUES (?,?,0,0)",
         [(run, visitor) for visitor in catalog["visitors"]],
     )
-    stock = [{"item": item, "quantity": 2} for item in ("MOO", "MEL", "OCE", "PEA", "LAU", "BUD")]
+    stock = [
+        {"item": item, "quantity": 2}
+        for item, jar in catalog["ingredients"].items()
+        if jar["source"] == "Common"
+    ]
     conn.executemany(
         "INSERT INTO stock VALUES (?,?,?)",
         [(run, jar["item"], jar["quantity"]) for jar in stock],

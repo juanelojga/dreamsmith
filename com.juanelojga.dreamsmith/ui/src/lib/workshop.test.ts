@@ -211,3 +211,21 @@ it('recovers a lost replacement reply once and drops edits from the old run', as
   await room.newGame(reviewed);
   expect(submit).toHaveBeenCalledTimes(1);
 });
+
+it('cannot reopen the retired draft if the first read after replacement fails', async () => {
+  const id = 'com.juanelojga.dreamsmith';
+  localStorage.setItem('mock-' + id, JSON.stringify({ count: 1, workshop: saved }));
+  const room = new Workshop(createApi(Trick({ id })));
+  await room.refresh();
+  room.edits = saved.draft;
+  localStorage.setItem('mockMode', 'unreadable');
+  await room.newGame(room.view!.workshop);
+  expect(room.error).toBe('Something went wrong. Try again.');
+  expect(room.edits).toBeNull();
+  expect(room.view?.workshop.draft?.order).toBeFalsy();
+  expect(room.spendingFrozen).toBe(true);
+  localStorage.removeItem('mockMode');
+  await room.refresh();
+  expect(room.view?.workshop.summary?.run).toBe(3);
+  expect(room.spendingFrozen).toBe(false);
+});

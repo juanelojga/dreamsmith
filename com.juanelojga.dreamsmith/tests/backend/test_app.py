@@ -241,6 +241,32 @@ class NewGameTest(unittest.TestCase):
             trick.call("receipt", app_support=self.data, params={"request_id": "unsafe"})["found"]
         )
 
+    def test_even_confirmed_replacement_leaves_an_unreadable_workshop_intact(self) -> None:
+        trick.call("workshop", app_support=self.data)
+        saved_workshop(self.data)
+        request = {"request_id": "restart", "revision": 19, "replace": True}
+        for scene, settings in (("36", RESUME["settings"]), ("17", {})):
+            with self.subTest(scene=scene):
+                with sqlite3.connect(self.data / "data.db") as conn:
+                    conn.execute("UPDATE drafts SET scene=? WHERE run=2", (scene,))
+                    conn.execute("UPDATE profile SET settings=?", (json.dumps(settings),))
+                conn.close()
+                error = {"ok": False, "error": "Something went wrong. Try again."}
+                self.assertEqual(trick.call("workshop", app_support=self.data), error)
+                self.assertEqual(
+                    trick.call("new_game", app_support=self.data, payload=request), error
+                )
+                self.assertFalse(
+                    trick.call("receipt", app_support=self.data, params={"request_id": "restart"})[
+                        "found"
+                    ]
+                )
+                with sqlite3.connect(self.data / "data.db") as conn:
+                    conn.execute("UPDATE drafts SET scene='17' WHERE run=2")
+                    conn.execute("UPDATE profile SET settings=?", (json.dumps(RESUME["settings"]),))
+                conn.close()
+                self.assertEqual(trick.call("workshop", app_support=self.data), RESUME)
+
     def test_replacement_is_atomic_and_drops_the_old_checkpoint(self) -> None:
         trick.call("workshop", app_support=self.data)
         saved_book(self.data)

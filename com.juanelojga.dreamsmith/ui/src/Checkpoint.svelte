@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { starterStock } from './lib/starters';
   import type { Draft, Letter } from './lib/api';
   import { ingredients, visitors, scenes, routes } from '../../backend/catalog-1.json';
 
@@ -7,7 +8,6 @@
   const names: Record<string, { name: string }> = visitors;
   const destinations: Record<string, { title: string }> = scenes;
   const places: Record<string, { name: string }> = routes;
-  const starters = Object.values(ingredients).filter((item) => item.source === 'Common');
   const branches = ['Growth', 'Discovery', 'Renewal'];
   const ingredient = (id: string) => (id === '-' ? 'Empty' : jars[id]?.name);
   let tree = $derived(draft?.tree.split(','));
@@ -33,13 +33,13 @@
 </script>
 
 {#if draft}
-  <h2>{destinations[draft.scene]?.title ?? 'Workshop'}</h2>
+  <h2 tabindex="-1">{destinations[draft.scene]?.title ?? 'Workshop'}</h2>
   {#if draft.scene === '02'}
     <article>
       <h3>Starter jars</h3>
       <ul class="jars">
-        {#each starters as jar (jar.name)}
-          <li>{jar.name} × 2</li>
+        {#each starterStock as jar (jar.item)}
+          <li>{ingredient(jar.item)} × {jar.quantity}</li>
         {/each}
       </ul>
     </article>

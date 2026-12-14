@@ -3,6 +3,7 @@
 //
 // In the browser console:
 //   localStorage.mockMode = 'empty' | 'error' | 'slow' | 'unreadable' | ''   then reload
+import { starterStock } from '../lib/starters';
 import { heading, publicPage, readable } from './book';
 import type {
   BookPage,
@@ -153,7 +154,7 @@ function startWorkshop(current: WorkshopReply, { request_id, replace }: NewGame)
     changes: {
       gold: 0,
       ap: 6,
-      stock: ['MOO', 'MEL', 'OCE', 'PEA', 'LAU', 'BUD'].map((item) => ({ item, quantity: 2 })),
+      stock: starterStock,
       discoveries: [],
       trust: 0,
     },

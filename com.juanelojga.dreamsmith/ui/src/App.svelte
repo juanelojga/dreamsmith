@@ -35,11 +35,19 @@
   let chapter = $derived(summary ? [summary.run, summary.cycle, draft?.scene].join('/') : '');
   let dismissed = $state('');
 
+  let lastStart: string | undefined;
   $effect(() => {
     const outcome = room.recovery;
-    if (outcome?.phase === 'confirmed' && outcome.event === 'new_game' && outcome.result.run) {
-      opened = outcome.result.run;
-    }
+    if (outcome?.phase !== 'confirmed' || outcome.event !== 'new_game') return;
+    const { run, request_id } = outcome.result;
+    if (!run || run !== summary?.run || request_id === lastStart) return;
+    lastStart = request_id;
+    if (room.selection !== null) return;
+    opened = run;
+    void tick().then(() => {
+      if (document.activeElement === document.body)
+        document.querySelector<HTMLElement>('#checkpoint h2')?.focus();
+    });
   });
 
   function resume(run: number) {
@@ -172,8 +180,7 @@
               <div class="pana-empty-state__text">
                 <h1 tabindex="-1" class="pana-empty-state__title">Open your Workshop</h1>
                 <p class="pana-empty-state__description">
-                  {count ? 'Your earlier dreams still count.' : 'The Loom awaits its first dream.'}
-                  Ask Pana “Start a new Workshop.”
+                  Choose New game or ask Pana “Start a new Workshop.”
                 </p>
               </div>
               <div class="pana-empty-state__actions">

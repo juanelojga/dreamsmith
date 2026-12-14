@@ -12,6 +12,8 @@ from typing import Any
 from app import trick
 from pana_trick import Trick
 from saves import (
+    ACCEPT,
+    ACCEPTED,
     ASK,
     ASKED,
     BOOK,
@@ -815,6 +817,143 @@ class CommissionTest(unittest.TestCase):
         self.assertFalse(self.inspect("2ROW")["canAccept"])
         self.assertTrue(self.inspect("2ROW")["canAsk"])
         self.assertEqual(self.inspect("1ORI")["projectedPayout"], 89)
+
+    def decide(self, **fields: object) -> dict[str, Any]:
+        return trick.call("decide", app_support=self.data, payload={**ACCEPT, **fields})
+
+    def test_accept_without_asking_reveals_the_clue_and_advances_the_lesson(self) -> None:
+        self.assertIsNone(self.inspect("1ORI")["letter"]["clue"])
+        self.assertEqual(self.decide(), ACCEPTED)
+        self.assertEqual(
+            self.inspect("1ORI"),
+            {**ORION, "revision": 3, "letter": ACCEPTED["letter"], "canAccept": False},
+        )
+        current = trick.call("workshop", app_support=self.data)
+        self.assertEqual(current["letters"], [ACCEPTED["letter"]])
+        self.assertEqual(current["nextStep"], "Finish Orion's dream at the Loom.")
+
+    def test_decision_rules_and_replay_in_contract_order(self) -> None:
+        before = trick.call("workshop", app_support=self.data)
+        cases: list[tuple[dict[str, object], str]] = [
+            ({"request_id": " ", "revision": 0}, "A request ID is required."),
+            (
+                {"request_id": "mend", "revision": 0},
+                "This request was already used for a different action.",
+            ),
+            ({"revision": 1, "order": "missing"}, "The Workshop changed. Review it and try again."),
+            ({"order": "1ori", "choice": "later"}, "That Commission is unavailable."),
+            ({"choice": "decline"}, "Finish Orion's lesson first."),
+            ({"choice": "Accept"}, "Choose accept or decline."),
+        ]
+        for fields, message in cases:
+            with self.subTest(fields=fields):
+                self.assertEqual(self.decide(**fields), {"ok": False, "error": message})
+                self.assertEqual(trick.call("workshop", app_support=self.data), before)
+        self.assertEqual(self.decide(), ACCEPTED)
+        after = trick.call("workshop", app_support=self.data)
+        self.assertEqual(
+            self.decide(choice="decline"),
+            {"ok": False, "error": "This request was already used for a different action."},
+        )
+        self.assertEqual(
+            self.decide(request_id="again", revision=3, choice="later"),
+            {"ok": False, "error": "That step is already complete or unavailable."},
+        )
+        self.assertEqual(trick.call("workshop", app_support=self.data), after)
+        trick.call(
+            "new_game",
+            app_support=self.data,
+            payload={**START, "replace": True, "request_id": "restart", "revision": 3},
+        )
+        self.assertEqual(self.decide(), ACCEPTED)
+        self.assertEqual(
+            self.decide(request_id="locked", revision=4),
+            {"ok": False, "error": "That part of the Workshop is still locked."},
+        )
+        self.assertEqual(trick.call("workshop", app_support=self.data)["letters"], [])
+
+    def test_decision_at_night_fails_before_reference_or_status(self) -> None:
+        self.seed("UPDATE worlds SET phase='night';")
+        before = trick.call("workshop", app_support=self.data)
+        for order in ("missing", "1ORI"):
+            self.assertEqual(
+                self.decide(order=order),
+                {"ok": False, "error": "You cannot do that in this part of the day."},
+            )
+        self.assertEqual(trick.call("workshop", app_support=self.data), before)
+
+    def test_last_place_and_decline_with_carried_work_and_known_clues(self) -> None:
+        self.seed("""
+            UPDATE worlds SET day=3,phase='afternoon';
+            UPDATE commissions SET status='resolved';
+            UPDATE visitors SET trust=23,clue_known=1 WHERE visitor IN ('ELA','ORI');
+            INSERT INTO commissions(run,id,visitor,due_day,status,late) VALUES
+                (1,'2ROW','ROW',2,'crafted',1),(1,'2CLK','CLK',2,'accepted',1),
+                (1,'3ELA','ELA',3,'available',0),(1,'3ORI','ORI',3,'available',0);
+            INSERT INTO recipes VALUES (1,1,'MEL,MOO,LAU,OCE,PEA',0);
+            INSERT INTO dreams VALUES (7,1,'2ROW',1,'[99,45,52,35,27,10,100]',88,2);
+        """)
+        elara = self.inspect("3ELA")["letter"]
+        self.assertEqual(elara["clue"], "Surprise me with something alive.")
+        third = self.decide(order="3ELA", request_id="third")
+        self.assertEqual(third["placesLeft"], 0)
+        self.assertEqual(third["letter"], {**elara, "status": "accepted"})
+        fourth = self.inspect("3ORI")
+        self.assertFalse(fourth["canAccept"])
+        self.assertEqual(fourth["letter"]["clue"], "Let the sky hold still.")
+        full = trick.call("workshop", app_support=self.data)
+        for order, choice, error in [
+            ("2ROW", "accept", "That step is already complete or unavailable."),
+            ("3ORI", "accept", "All three places are taken."),
+            ("3ORI", "later", "Choose accept or decline."),
+        ]:
+            self.assertEqual(
+                self.decide(order=order, revision=3, choice=choice), {"ok": False, "error": error}
+            )
+            self.assertEqual(trick.call("workshop", app_support=self.data), full)
+        self.assertEqual(self.inspect("3ORI"), fourth)
+        declined = self.decide(order="3ORI", revision=3, choice="decline", request_id="no")
+        self.assertEqual(
+            declined,
+            {
+                **third,
+                "request_id": "no",
+                "revision": 4,
+                "letter": {**fourth["letter"], "status": "declined"},
+                "changes": ACCEPTED["changes"],
+            },
+        )
+        remaining = [letter for letter in full["letters"] if letter["id"] != "3ORI"]
+        self.assertEqual(
+            trick.call("workshop", app_support=self.data),
+            {
+                **full,
+                "revision": 4,
+                "letters": remaining,
+            },
+        )
+        self.assertEqual(
+            self.inspect("3ORI"), {"ok": False, "error": "That Commission is unavailable."}
+        )
+        self.assertEqual(
+            self.decide(order="3ORI", revision=4),
+            {"ok": False, "error": "That step is already complete or unavailable."},
+        )
+        self.assertEqual(self.inspect("1ORI")["letter"]["trust"], 23)
+
+    def test_interrupted_acceptance_rolls_back_clue_place_and_receipt(self) -> None:
+        before = trick.call("workshop", app_support=self.data)
+        with interrupt_receipt(self.data), redirect_stderr(StringIO()):
+            self.assertEqual(
+                self.decide(), {"ok": False, "error": "Something went wrong. Try again."}
+            )
+        self.assertEqual(trick.call("workshop", app_support=self.data), before)
+        self.assertEqual(self.inspect("1ORI"), ORION)
+        receipt = trick.call(
+            "receipt", app_support=self.data, params={"request_id": "accept-orion"}
+        )
+        self.assertFalse(receipt["found"])
+        self.assertEqual(self.decide(), ACCEPTED)
 
 
 class AskClueTest(unittest.TestCase):

@@ -9,6 +9,8 @@ from pathlib import Path
 OPENING = json.loads((Path(__file__).parents[1] / "opening.json").read_text())
 FIRST = json.loads((Path(__file__).parents[1] / "new-game.json").read_text())
 START = {"request_id": "first", "revision": 0, "replace": False}
+ACCEPT = {"request_id": "accept-orion", "revision": 2, "order": "1ORI", "choice": "accept"}
+ACCEPTED = json.loads((Path(__file__).parents[1] / "decide.json").read_text())
 MEND = {"request_id": "mend", "revision": 1}
 ORION = json.loads((Path(__file__).parents[1] / "commission.json").read_text())
 MENDED = json.loads((Path(__file__).parents[1] / "repair-loom.json").read_text())

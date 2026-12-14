@@ -30,6 +30,15 @@
     "ask_clue": {
       "schema": { "request_id": "string", "revision": "integer", "order": "string" },
       "handler": "scripts/run.sh"
+    },
+    "decide": {
+      "schema": {
+        "request_id": "string",
+        "revision": "integer",
+        "order": "string",
+        "choice": "string"
+      },
+      "handler": "scripts/run.sh"
     }
   },
   "queries": {

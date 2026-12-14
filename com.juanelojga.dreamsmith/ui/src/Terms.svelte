@@ -11,7 +11,14 @@
     free,
     save,
     room,
-  }: { terms: CommissionReply; free: number; save: WorkshopReply; room: Workshop } = $props();
+    actions,
+  }: {
+    terms: CommissionReply;
+    free: number;
+    save: WorkshopReply;
+    room: Workshop;
+    actions: import('svelte').Snippet<[CommissionReply]>;
+  } = $props();
   let letter = $derived(terms.letter);
   const names: Record<string, { name: string }> = visitors;
   const jars: Record<string, { name: string }> = ingredients;
@@ -165,6 +172,7 @@
         <p>{sequence(terms.dream.slots)}</p>
       </div>
     {/if}
+    {#if letter.status === 'available'}{@render actions(terms)}{/if}
     <div bind:clientWidth={width}>
       <h3>{comparison}</h3>
       <p>Critical traits count twice.</p>

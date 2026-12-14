@@ -253,17 +253,17 @@ def validate_milestones(data: dict[str, Any], motifs: set[str]) -> None:
 
 
 def read_letters(
-    conn: sqlite3.Connection, run: int, catalog: dict[str, Any]
+    conn: sqlite3.Connection, run: int, catalog: dict[str, Any], *, include_order: str | None = None
 ) -> list[dict[str, Any]]:
     rows = conn.execute(
         """
         SELECT c.*, v.trust, v.clue_known, d.id AS dream
         FROM commissions c JOIN visitors v ON (v.run,v.visitor) = (c.run,c.visitor)
         LEFT JOIN dreams d ON (d.run,d.commission) = (c.run,c.id)
-        WHERE c.run = ? AND c.status NOT IN ('declined','expired')
+        WHERE c.run = ? AND (c.status NOT IN ('declined','expired') OR c.id = ?)
         ORDER BY c.due_day DESC, c.id
     """,
-        (run,),
+        (run, include_order),
     )
     letters = []
     for row in rows:
@@ -365,6 +365,19 @@ def read_draft(
     return draft
 
 
+def world_summary(world: sqlite3.Row) -> dict[str, object]:
+    return {
+        "run": world["id"],
+        "status": world["status"],
+        "day": world["day"],
+        "cycle": world["cycle"],
+        "phase": world["phase"],
+        "gold": world["gold"],
+        "ap": world["ap"],
+        "repaired": bool(world["repaired"]),
+    }
+
+
 def resume(conn: sqlite3.Connection, run: int) -> dict[str, object]:
     world = conn.execute(
         """
@@ -389,16 +402,7 @@ def resume(conn: sqlite3.Connection, run: int) -> dict[str, object]:
     if world["tree_stage"] != "locked":
         unlocks.append(world["tree_stage"])
     return {
-        "summary": {
-            "run": run,
-            "status": world["status"],
-            "day": world["day"],
-            "cycle": world["cycle"],
-            "phase": world["phase"],
-            "gold": world["gold"],
-            "ap": world["ap"],
-            "repaired": bool(world["repaired"]),
-        },
+        "summary": world_summary(world),
         "letters": letters,
         "draft": draft,
         "unlocks": unlocks,
@@ -795,6 +799,10 @@ def read_dream(
     return {**dict(row), "traits": traits}
 
 
+def places_left(letters: list[dict[str, Any]]) -> int:
+    return COUNTER_PLACES - sum(item["status"] in ("accepted", "crafted") for item in letters)
+
+
 @trick.handler("commission")
 def commission() -> Result:
     order = trick.param("order")
@@ -818,7 +826,6 @@ def commission() -> Result:
         payout = trust_delta = None
         if letter["status"] == "crafted" and dream:
             payout, trust_delta = projection(letter, dream["match"])
-        taken = sum(item["status"] in ("accepted", "crafted") for item in letters)
         return {
             "revision": world["revision"],
             "letter": letter,
@@ -827,7 +834,7 @@ def commission() -> Result:
             "required": visitor["required"],
             "forbidden": visitor["forbidden"],
             "canAsk": daytime and letter["status"] in ASKABLE,
-            "canAccept": daytime and letter["status"] == "available" and taken < COUNTER_PLACES,
+            "canAccept": daytime and letter["status"] == "available" and places_left(letters) > 0,
             "dream": dream,
             "projectedPayout": payout,
             "trustDelta": trust_delta,
@@ -866,6 +873,59 @@ def reveal_clue(
         "summary": current["summary"],
         "changes": {"gold": 0, "ap": 0, "stock": [], "discoveries": [], "trust": 0},
         "letter": next(letter for letter in letters if letter["id"] == order),
+    }
+
+
+@trick.handler("decide")
+def decide() -> Result:
+    request_id = trick.payload("request_id")
+    revision = trick.payload("revision", int)
+    order = trick.payload("order")
+    choice = trick.payload("choice")
+    fields = {"order": order, "choice": choice}
+    return commit_event("decide", request_id, revision, fields, decide_commission)
+
+
+def decide_commission(
+    conn: sqlite3.Connection, profile: sqlite3.Row, fields: dict[str, Any]
+) -> dict[str, object]:
+    run = profile["current_run"]
+    order, choice = fields["order"], fields["choice"]
+    if profile["phase"] == "night":
+        raise Fail("You cannot do that in this part of the day.")
+    world = conn.execute("SELECT * FROM worlds WHERE id=?", (run,)).fetchone()
+    catalog = load_catalog(world["content_version"])
+    # Closed offers are hidden from reads but still have a status for repeat decisions.
+    letters = read_letters(conn, run, catalog, include_order=order)
+    letter = next((item for item in letters if item["id"] == order), None)
+    if letter is None:
+        raise Fail("That Commission is unavailable.")
+    if letter["status"] != "available":
+        raise Fail("That step is already complete or unavailable.")
+    free = places_left(letters)
+    if choice == "accept":
+        if free <= 0:
+            raise Fail("All three places are taken.")
+        conn.execute(
+            "UPDATE visitors SET clue_known=1 WHERE run=? AND visitor=?", (run, letter["visitor"])
+        )
+        letter["clue"] = catalog["visitors"][letter["visitor"]]["clue"]
+        letter["status"] = "accepted"
+        free -= 1
+    elif choice == "decline":
+        if profile["day"] == 1 and order == "1ORI":
+            raise Fail("Finish Orion's lesson first.")
+        letter["status"] = "declined"
+    else:
+        raise Fail("Choose accept or decline.")
+    conn.execute(
+        "UPDATE commissions SET status=? WHERE run=? AND id=?", (letter["status"], run, order)
+    )
+    return {
+        "summary": world_summary(world),
+        "changes": {"gold": 0, "ap": 0, "stock": [], "discoveries": [], "trust": 0},
+        "letter": letter,
+        "placesLeft": free,
     }
 
 

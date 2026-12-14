@@ -1,0 +1,23 @@
+[
+  {
+    "id": "forest",
+    "name": "Whispering Forest",
+    "guarantee": "BUD",
+    "bonuses": ["ORC", "MOS", "FOG", "MOO"],
+    "apCost": 2
+  },
+  {
+    "id": "sea",
+    "name": "Sleeping Sea",
+    "guarantee": "OCE",
+    "bonuses": ["RAI", "KTE", "SHA", "PEA"],
+    "apCost": 2
+  },
+  {
+    "id": "library",
+    "name": "Library of Unwritten Books",
+    "guarantee": "MEL",
+    "bonuses": ["INK", "IDE", "STA", "DUS"],
+    "apCost": 2
+  }
+]

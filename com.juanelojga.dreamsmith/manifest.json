@@ -54,6 +54,7 @@
       "params": { "order": "string" },
       "handler": "scripts/run.sh",
       "returns": "object"
-    }
+    },
+    "supplies": { "params": {}, "handler": "scripts/run.sh", "returns": "object" }
   }
 }

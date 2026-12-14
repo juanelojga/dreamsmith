@@ -10,6 +10,7 @@
   import ReadError from './ReadError.svelte';
   import type { BookSelection } from './lib/workshop.svelte';
   import { Workshop } from './lib/workshop.svelte';
+  import Supplies, { type SupplyPlace } from './Supplies.svelte';
   import Stations from './Stations.svelte';
   import Somnara from './Somnara.svelte';
   import Recovery from './Recovery.svelte';
@@ -66,6 +67,12 @@
   let correspondenceRun = $state<number | null>(null);
   let reading = $derived(inside && correspondenceRun === summary?.run);
 
+  let destination = $state.raw<Place>();
+  let browsing = $derived(
+    inside && summary?.repaired && destination?.opened === summary.run
+      ? destination.supplies
+      : undefined,
+  );
   let showRecovery = $derived.by(() => {
     const status = room.recovery;
     if (room.pendingPreferences || !status) return false;
@@ -78,6 +85,7 @@
   });
 
   interface Place {
+    supplies?: SupplyPlace;
     order?: string | null;
     selection: BookSelection;
     opened: number | null;
@@ -99,6 +107,11 @@
 
   async function show(place: Place) {
     opened = place.opened;
+    destination = place;
+    const loading =
+      browsing && room.supplies?.revision === save?.revision
+        ? undefined
+        : room.readSupplies(!!browsing);
     correspondenceRun =
       place.order !== undefined && place.opened === summary?.run && summary.repaired
         ? place.opened
@@ -106,9 +119,14 @@
     const order = reading && save?.letters.some((l) => l.id === place.order) ? place.order! : null;
     const readingLetter = room.inspect(order);
     if (place.selection === null && opened === summary?.run) dismissed = chapter;
-    await Promise.all([room.readBook(place.selection), readingLetter]);
+    await Promise.all([room.readBook(place.selection), readingLetter, loading]);
     await tick();
-    if (room.selection !== place.selection || room.order !== order || opened !== place.opened)
+    if (
+      room.selection !== place.selection ||
+      room.order !== order ||
+      opened !== place.opened ||
+      destination !== place
+    )
       return;
     if (place.expanded) {
       const sections = disclosures();
@@ -116,9 +134,15 @@
     }
     const focus =
       document.getElementById(place.focus ?? '') ??
+      (browsing?.reserve ? document.getElementById('town-supplies') : null) ??
+      document.getElementById('jar-detail') ??
       document.getElementById('recipient') ??
       document.querySelector<HTMLElement>('#commission [role=alert] button') ??
       document.querySelector<HTMLElement>('.workshop h1');
+    if (!place.focus && focus?.id === 'town-supplies') {
+      focus.focus();
+      return;
+    }
     focus?.focus({ preventScroll: true });
     if (window.scrollY !== (place.scroll ?? 0)) window.scrollTo(0, place.scroll ?? 0);
   }
@@ -127,10 +151,15 @@
     navigate(null, order);
   }
 
-  function navigate(selection: BookSelection, order?: string | null) {
+  function browse(place: SupplyPlace) {
+    navigate(null, undefined, place);
+  }
+
+  function navigate(selection: BookSelection, order?: string | null, supplies?: SupplyPlace) {
     history.replaceState(
       {
         selection: room.selection,
+        supplies: browsing,
         order: reading ? room.order : undefined,
         opened,
         focus: document.activeElement?.id,
@@ -141,6 +170,7 @@
     );
     const place = {
       selection,
+      supplies,
       order,
       opened: selection === null ? (summary?.run ?? null) : opened,
     };
@@ -163,7 +193,7 @@
 </script>
 
 <div class="workshop" class:still style:zoom={(save?.settings.scale ?? 100) / 100}>
-  {#if showRecovery}<Recovery {room} />{/if}
+  {#if showRecovery && !browsing}<Recovery {room} />{/if}
   {#if room.error}
     <ReadError
       title={errorTitle}
@@ -174,6 +204,8 @@
   {/if}
   {#if room.selection !== null}
     <Book {room} {navigate} />
+  {:else if browsing && save && summary}
+    <Supplies {room} {summary} {draft} place={browsing} {browse} leave={() => navigate(null)} />
   {:else if reading && save}
     <Correspondence {room} {save} {mail} leave={() => navigate(null)} />
   {:else}
@@ -278,7 +310,7 @@
       </div>
       {#if save}
         {#key summary?.run}
-          <Stations {save} openLetters={() => mail(null)} />
+          <Stations {save} {browse} openLetters={() => mail(null)} />
         {/key}
       {/if}
     </div>

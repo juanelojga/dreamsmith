@@ -1,3 +1,4 @@
+import routes from '../../../tests/routes.json';
 import accepted from '../../../tests/decide.json';
 import orion from '../../../tests/commission.json';
 import mended from '../../../tests/repair-loom.json';
@@ -43,6 +44,62 @@ describe('createApi', () => {
 
 describe('Workshop queries through the Mock SDK', () => {
   afterEach(() => localStorage.clear());
+  it('reads supplies without charging, reserving or carrying allowances into a new Workshop', async () => {
+    const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+    await expect(api.supplies()).rejects.toThrow('Start or continue a world first.');
+    const workshop = {
+      ...resume,
+      summary: { ...resume.summary, day: 3, ap: 1, gold: 0 },
+      unlocks: ['map', 'stall', 'market', 'blooming'],
+    };
+    localStorage.setItem(
+      'mock-' + api.trickId,
+      JSON.stringify({ workshop, count: 1, stock: { PEA: 2 } }),
+    );
+    const result = await api.supplies();
+    expect(result).toMatchObject({
+      ok: true,
+      revision: 19,
+      routes,
+      bundleAvailable: true,
+      barterAvailable: true,
+    });
+    expect(result.items).toHaveLength(25);
+    expect(result.stock.filter((j) => j.quantity)).toEqual([{ item: 'PEA', quantity: 2 }]);
+    expect(result.reserve.map((j) => j.item)).toEqual([
+      'MOO',
+      'BUD',
+      'IDE',
+      'OCE',
+      'KTE',
+      'PEA',
+      'LAU',
+    ]);
+    expect(result.items.find((i) => i.id === 'STA')).toMatchObject({
+      available: false,
+      price: 18,
+      sources: [
+        { id: 'stall', status: 'open' },
+        { id: 'library', status: 'lowAP' },
+      ],
+    });
+    expect(await api.supplies()).toEqual(result);
+    await api.newGame({ request_id: 'reset', revision: 19, replace: true });
+    const fresh = await api.supplies();
+    expect(fresh.stock.filter((j) => j.quantity)).toEqual(first.changes.stock);
+    expect(fresh).toMatchObject({
+      revision: 20,
+      routes: [],
+      bundleAvailable: false,
+      barterAvailable: false,
+      reserve: [],
+    });
+    expect(fresh.items.find((i) => i.id === 'PEA')?.sources).toEqual([
+      { id: 'stall', status: 'locked' },
+      { id: 'sea', status: 'locked' },
+      { id: 'bundle', status: 'locked' },
+    ]);
+  });
   it('also opens old count-only installations without creating a Workshop', async () => {
     const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
     localStorage.setItem('mock-com.juanelojga.dreamsmith', JSON.stringify({ count: 2 }));

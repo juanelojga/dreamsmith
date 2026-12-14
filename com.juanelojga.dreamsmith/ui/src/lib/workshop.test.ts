@@ -349,3 +349,39 @@ it('recovers one Ask on the reviewed letter and blocks duplicates and night asks
     order: '1ORI',
   });
 });
+
+it('refreshes open supplies at the Workshop revision and forgets them on replacement', async () => {
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  const room = new Workshop(api);
+  const load = (revision: number, run: number, PEA: number) =>
+    localStorage.setItem(
+      'mock-' + api.trickId,
+      JSON.stringify({
+        count: 1,
+        stock: { PEA },
+        workshop: {
+          ...saved,
+          revision,
+          summary: { ...saved.summary, run },
+        },
+      }),
+    );
+  load(19, 2, 2);
+  await room.refresh();
+  await room.readSupplies(true);
+  expect(room.supplies?.stock).toContainEqual({ item: 'PEA', quantity: 2 });
+  load(20, 2, 0);
+  await room.refresh();
+  expect(room.supplies?.revision).toBe(20);
+  expect(room.supplies?.stock).toContainEqual({ item: 'PEA', quantity: 0 });
+  load(21, 2, 1);
+  const pending = room.readSupplies(true);
+  await room.readSupplies(false);
+  await pending;
+  expect(room.supplies).toBeNull();
+  await room.refresh();
+  await room.readSupplies(true);
+  load(22, 3, 2);
+  await room.refresh();
+  expect(room.supplies).toBeNull();
+});

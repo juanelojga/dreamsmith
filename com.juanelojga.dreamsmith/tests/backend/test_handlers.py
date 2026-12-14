@@ -26,8 +26,10 @@ from saves import (
     PREFERENCES,
     QUIET,
     RESUME,
+    ROUTES,
     START,
     WEAVE,
+    independent_dawn,
     interrupt_receipt,
     saved_book,
     saved_receipt,
@@ -530,6 +532,73 @@ class Handlers(unittest.TestCase):
         self.assertEqual(
             self.run_handler("QUERY", "receipt", request_id="decline-elara")["result"], expected
         )
+
+    def test_supplies_replies(self) -> None:
+        self.assertEqual(
+            self.run_handler("QUERY", "supplies"),
+            {"ok": False, "error": "Start or continue a world first."},
+        )
+        self.run_handler("EVENT", "new_game", **START)
+        independent_dawn(self.data)
+        before = self.run_handler("QUERY", "workshop")
+        self.assertTrue(before["ok"])
+        reply = self.run_handler("QUERY", "supplies")
+        self.assertEqual(
+            reply.keys(),
+            {
+                "ok",
+                "revision",
+                "items",
+                "stock",
+                "routes",
+                "bundleAvailable",
+                "barterAvailable",
+                "reserve",
+            },
+        )
+        self.assertTrue(reply["ok"])
+        self.assertEqual(reply["revision"], 1)
+        self.assertEqual(reply["routes"], ROUTES)
+        self.assertTrue(reply["barterAvailable"])
+        self.assertFalse(reply["bundleAvailable"])
+        self.assertEqual(reply["reserve"], [])
+        regular = {i["id"]: i["price"] for i in reply["items"] if i["price"] is not None}
+        self.assertEqual(
+            regular,
+            {
+                "MOO": 8,
+                "MEL": 12,
+                "ORC": 15,
+                "OCE": 10,
+                "STA": 18,
+                "PEA": 9,
+                "DUS": 20,
+                "LAU": 7,
+                "IDE": 16,
+                "BUD": 6,
+                "INK": 11,
+                "BEL": 13,
+                "SHA": 14,
+                "SUN": 9,
+                "MOS": 8,
+                "KEY": 17,
+                "RAI": 8,
+                "COI": 10,
+                "FOG": 12,
+                "KTE": 12,
+            },
+        )
+        pearl = next(i for i in reply["items"] if i["id"] == "PEA")
+        self.assertEqual(
+            pearl["sources"],
+            [
+                {"id": "stall", "status": "open"},
+                {"id": "sea", "status": "lowAP"},
+                {"id": "bundle", "status": "needsZeroGold"},
+            ],
+        )
+        self.assertEqual(self.run_handler("QUERY", "supplies"), reply)
+        self.assertEqual(self.run_handler("QUERY", "workshop"), before)
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 

@@ -44,4 +44,23 @@ def saved_receipt(data: Path, event: str, result: dict[str, object]) -> None:
             "INSERT INTO receipts VALUES (?,?,NULL,?,?)",
             (result["request_id"], event, json.dumps(result), result["revision"]),
         )
+
+
+BOOK = json.loads((Path(__file__).parents[1] / "book.json").read_text())
+
+
+def saved_book(data: Path) -> None:
+    saved_workshop(data)
+    with sqlite3.connect(data / "data.db") as conn:
+        conn.execute("DELETE FROM years")
+        for page in BOOK:
+            header = ("id", "run", "cycle", "destiny", "emphasis")
+            snapshot = {k: v for k, v in page.items() if k not in header}
+            # Unrelated fields must never escape, even inside a recorded object.
+            snapshot["privateContext"] = "private"
+            snapshot["ledger"] = [{**day, "generated": "private"} for day in page["ledger"]]
+            conn.execute(
+                "INSERT INTO years VALUES (?,?,?,?,?,?,1)",
+                (*(page[k] for k in header), json.dumps(snapshot)),
+            )
     conn.close()

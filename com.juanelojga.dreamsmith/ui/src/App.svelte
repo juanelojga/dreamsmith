@@ -1,7 +1,9 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import type { Api } from './lib/api';
-  import Icon from './lib/Icon.svelte';
+  import Book from './Book.svelte';
+  import ReadError from './ReadError.svelte';
+  import type { BookSelection } from './lib/workshop.svelte';
   import { Workshop } from './lib/workshop.svelte';
   import Stations from './Stations.svelte';
   import Somnara from './Somnara.svelte';
@@ -13,12 +15,81 @@
   // svelte-ignore state_referenced_locally
   const room = new Workshop(api);
   export const submit = room.submit.bind(room);
-  onMount(() => room.watch());
+
   let save = $derived(room.view?.workshop);
   let summary = $derived(save?.summary);
   let draft = $derived(room.edits ?? save?.draft ?? null);
+  let errorTitle = $derived(save ? 'Refresh failed' : 'Workshop unavailable');
+  let checkpoint = $derived(draft?.scene === '29' || draft?.scene === '30' ? null : draft);
   let opened = $state<number | null>(null);
   let inside = $derived(summary && opened === summary.run);
+  let chapter = $derived(summary ? [summary.run, summary.cycle, draft?.scene].join('/') : '');
+  let dismissed = $state('');
+
+  function resume(run: number) {
+    if (!inside && dismissed !== chapter) {
+      if (draft?.scene === '29') return navigate('morning');
+      if (draft?.scene === '30') return navigate(0);
+    }
+    opened = inside ? null : run;
+  }
+
+  interface Place {
+    selection: BookSelection;
+    opened: number | null;
+    focus?: string;
+    scroll?: number;
+    expanded?: number[];
+  }
+
+  const disclosures = () =>
+    Array.from(document.querySelectorAll<HTMLDetailsElement>('.workshop details'));
+
+  async function show(place: Place) {
+    opened = place.opened;
+    if (place.selection === null && opened === summary?.run) dismissed = chapter;
+    await room.readBook(place.selection);
+    await tick();
+    if (room.selection !== place.selection) return;
+    if (place.expanded) {
+      const sections = disclosures();
+      for (const index of place.expanded) if (sections[index]) sections[index].open = true;
+    }
+    const focus =
+      document.getElementById(place.focus ?? '') ??
+      document.querySelector<HTMLElement>('.workshop h1');
+    focus?.focus({ preventScroll: true });
+    if (window.scrollY !== (place.scroll ?? 0)) window.scrollTo(0, place.scroll ?? 0);
+  }
+
+  function navigate(selection: BookSelection) {
+    history.replaceState(
+      {
+        selection: room.selection,
+        opened,
+        focus: document.activeElement?.id,
+        scroll: window.scrollY,
+        expanded: disclosures().flatMap((section, index) => (section.open ? [index] : [])),
+      },
+      '',
+    );
+    const place = { selection, opened: selection === null ? (summary?.run ?? null) : opened };
+    history.pushState(place, '');
+    void show(place);
+  }
+
+  onMount(() => {
+    const stop = room.watch();
+    const restoration = history.scrollRestoration;
+    history.scrollRestoration = 'manual';
+    const restore = () => void show(history.state ?? { selection: null, opened: null });
+    window.addEventListener('popstate', restore);
+    return () => {
+      stop();
+      window.removeEventListener('popstate', restore);
+      history.scrollRestoration = restoration;
+    };
+  });
 </script>
 
 <div
@@ -28,92 +99,90 @@
 >
   <Recovery {room} />
   {#if room.error}
-    <div class="pana-banner-frame" role="alert">
-      <div class="pana-banner pana-banner--error">
-        <div class="pana-banner__icon-wrap" aria-hidden="true">
-          <span class="pana-banner__icon"><Icon name="alert-02" /></span>
-        </div>
-        <div class="pana-banner__content">
-          <div class="pana-banner__title">
-            {save ? 'Refresh failed' : 'Workshop unavailable'}
-          </div>
-          <div class="pana-banner__description">{room.error}</div>
-        </div>
-        <div class="pana-banner__end">
-          <button
-            type="button"
-            class="pana-button pana-button--secondary"
-            disabled={room.loading}
-            onclick={() => room.refresh()}
-          >
-            Retry
-          </button>
-        </div>
-      </div>
-    </div>
+    <ReadError
+      title={errorTitle}
+      error={room.error}
+      loading={room.loading}
+      retry={() => room.refresh()}
+    />
   {/if}
-  <div class="panes" class:opening={!save}>
-    <div class="title-page">
-      <Somnara />
-      {#if !save}
-        {#if !room.error}
-          <div role="status" class="opening-status">
-            Opening the Workshop…
-            <div aria-busy="true" aria-label="Loading the Workshop">
-              <div
-                class="pana-skeleton"
-                aria-hidden="true"
-                style="--pana-skeleton-width:12rem;--pana-skeleton-height:1rem"
-              ></div>
+  {#if room.selection !== null}
+    <Book {room} {navigate} />
+  {:else}
+    <div class="panes" class:opening={!save}>
+      <div class="title-page">
+        <Somnara />
+        {#if !save}
+          {#if !room.error}
+            <div role="status" class="opening-status">
+              Opening the Workshop…
+              <div aria-busy="true" aria-label="Loading the Workshop">
+                <div
+                  class="pana-skeleton"
+                  aria-hidden="true"
+                  style="--pana-skeleton-width:12rem;--pana-skeleton-height:1rem"
+                ></div>
+              </div>
             </div>
-          </div>
-        {/if}
-      {:else if room.view}
-        {@const count = room.view.count}
-        <div class="history" role="status">
-          {count}
-          {count === 1 ? 'dream' : 'dreams'} woven in Somnara
-          {#if save.bookCount}
-            · {save.bookCount} {save.bookCount === 1 ? 'page' : 'pages'} in the Book of Years
           {/if}
-        </div>
-        {#if summary}
-          <div class="saved">
-            <h1>Day {summary.day} · {summary.phase}</h1>
-            <p>Cycle {summary.cycle} · {summary.gold} G · {summary.ap} of 6 AP</p>
-            <p>{save.nextStep}</p>
+        {:else if room.view}
+          {@const count = room.view.count}
+          <div class="history" role="status">
+            {count}
+            {count === 1 ? 'dream' : 'dreams'} woven in Somnara
+            {#if save.bookCount}
+              · {save.bookCount} {save.bookCount === 1 ? 'page' : 'pages'} in the Book of Years
+            {/if}
+          </div>
+          {#if summary}
+            <div class="saved">
+              <h1 tabindex="-1">Day {summary.day} · {summary.phase}</h1>
+              <p>Cycle {summary.cycle} · {summary.gold} G · {summary.ap} of 6 AP</p>
+              <p>{save.nextStep}</p>
+              <button
+                type="button"
+                class="pana-button pana-button--primary"
+                aria-expanded={!!inside}
+                aria-controls="checkpoint"
+                id="resume"
+                onclick={() => resume(summary!.run)}
+              >
+                {inside ? 'Return to title' : 'Continue'}
+              </button>
+              <div id="checkpoint" hidden={!inside}>
+                {#if inside}
+                  <Checkpoint draft={checkpoint} letters={save.letters} />
+                {/if}
+              </div>
+            </div>
+          {:else}
+            <div class="pana-empty-state">
+              <div class="pana-empty-state__text">
+                <h1 tabindex="-1" class="pana-empty-state__title">New game</h1>
+                <p class="pana-empty-state__description">
+                  {count ? 'Your earlier dreams still count.' : 'The Loom awaits its first dream.'}
+                  This preview is read-only. Ask Pana “How many dreams have I woven?”
+                </p>
+              </div>
+            </div>
+          {/if}
+          <div class="book-link">
             <button
               type="button"
-              class="pana-button pana-button--primary"
-              aria-expanded={!!inside}
-              aria-controls="checkpoint"
-              onclick={() => (opened = inside ? null : summary!.run)}
+              id="open-book"
+              class="pana-button pana-button--secondary"
+              onclick={() => navigate(0)}
             >
-              {inside ? 'Return to title' : 'Continue'}
+              Book of Years
             </button>
-            <div id="checkpoint" hidden={!inside}>
-              {#if inside}
-                <Checkpoint {draft} letters={save.letters} />
-              {/if}
-            </div>
-          </div>
-        {:else}
-          <div class="pana-empty-state">
-            <div class="pana-empty-state__text">
-              <h1 class="pana-empty-state__title">New game</h1>
-              <p class="pana-empty-state__description">
-                {count ? 'Your earlier dreams still count.' : 'The Loom awaits its first dream.'}
-                This preview is read-only. Ask Pana “How many dreams have I woven?”
-              </p>
-            </div>
           </div>
         {/if}
+      </div>
+      {#if save}
+        {#key summary?.run}
+          <Stations {save} />
+        {/key}
       {/if}
     </div>
-    {#if save}
-      {#key summary?.run}
-        <Stations {save} />
-      {/key}
-    {/if}
-  </div>
+  {/if}
 </div>

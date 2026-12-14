@@ -14,6 +14,10 @@ Use these terms when discussing [Dreamsmith](docs/dreamsmith.md) and its Pana in
 
 **Receipt** is the record of a successful **Event**. It confirms the original outcome even after the **Workshop** changes.
 
+**Cycle** is the stretch of play from opening the **Workshop** or celebrating Midnight until the next celebration.
+
+**Book of Years** is the collection of completed **Cycles**, with one page per celebration across all **Workshops**.
+
 ### The platform
 
 **Pana**:

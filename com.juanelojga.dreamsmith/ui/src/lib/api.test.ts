@@ -1,3 +1,4 @@
+import book from '../../../tests/book.json';
 import weave from '../../../tests/weave.json';
 import { Trick } from '../dev/mock-sdk';
 import opening from '../../../tests/opening.json';
@@ -53,6 +54,94 @@ describe('Workshop queries through the Mock SDK', () => {
     localStorage.setItem('mockMode', 'unreadable');
     await expect(api.workshop()).rejects.toThrow('Something went wrong. Try again.');
   });
+});
+
+describe('Book of Years', () => {
+  afterEach(() => localStorage.clear());
+  it('lists pages newest first and opens the archived copy through the Mock SDK', async () => {
+    const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+    expect(await api.book({ entry: '0' })).toEqual({
+      ok: true,
+      revision: 0,
+      entries: [],
+      entry: null,
+    });
+    localStorage.setItem(
+      'mock-com.juanelojga.dreamsmith',
+      JSON.stringify({ count: 1, workshop: resume, book }),
+    );
+    expect(await api.book({ entry: '0' })).toEqual({
+      ok: true,
+      revision: 19,
+      entry: null,
+      entries: [
+        { id: 4, run: 1, cycle: 2, destiny: 'Discovery', emphasis: 'Discovery' },
+        { id: 1, run: 1, cycle: 1, destiny: 'Harmony', emphasis: 'Discovery' },
+      ],
+    });
+    for (const page of book) {
+      expect(await api.book({ entry: String(page.id) })).toEqual({
+        ok: true,
+        revision: 19,
+        entries: [],
+        entry: page,
+      });
+    }
+  });
+
+  it('matches host field errors and missing pages before play', async () => {
+    const sdk = Trick({ id: 'com.juanelojga.dreamsmith' });
+    expect(await sdk.query('book')).toEqual({ ok: false, error: 'Missing entry.' });
+    const api = createApi(sdk);
+    for (const entry of ['', '1.5', '0xff', '1e2'])
+      await expect(api.book({ entry })).rejects.toThrow('entry must be a whole number.');
+    for (const entry of ['-1', '123', '9223372036854775808'])
+      await expect(api.book({ entry })).rejects.toThrow(
+        'That celebration is not in the Book of Years.',
+      );
+  });
+});
+
+it('keeps private fields out of the mock Book and rejects non-authored replies', async () => {
+  const key = 'mock-com.juanelojga.dreamsmith';
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  const page = {
+    ...book[0],
+    privateContext: 'private',
+    ledger: book[0].ledger.map((day) => ({ ...day, generated: 'private' })),
+  };
+  try {
+    localStorage.setItem(key, JSON.stringify({ count: 1, book: [page] }));
+    expect((await api.book({ entry: '1' })).entry).toEqual(book[0]);
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        count: 1,
+        book: [{ ...page, replies: [{ visitor: 'ORI', text: 'private' }] }],
+      }),
+    );
+    await expect(api.book({ entry: '1' })).rejects.toThrow('Something went wrong. Try again.');
+  } finally {
+    localStorage.clear();
+  }
+});
+
+it('rejects malformed frozen records like the host', async () => {
+  const key = 'mock-com.juanelojga.dreamsmith';
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  const page = book[1];
+  try {
+    for (const patch of [
+      { destiny: 'Lost' },
+      { forecast: { ...page.forecast, leader: 'Harmony' } },
+      { routes: ['sea'] },
+    ]) {
+      localStorage.setItem(key, JSON.stringify({ count: 1, book: [{ ...page, ...patch }] }));
+      await expect(api.book({ entry: '4' })).rejects.toThrow('Something went wrong. Try again.');
+    }
+  } finally {
+    localStorage.clear();
+  }
 });
 
 describe('Receipt lookup through the Mock SDK', () => {

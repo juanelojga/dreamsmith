@@ -1,10 +1,11 @@
 <script lang="ts">
-  import { ingredients } from '../../backend/catalog-1.json';
+  import { ingredients, visitors } from '../../backend/catalog-1.json';
   import Icon from './lib/Icon.svelte';
-  import { repairEvent } from './lib/api';
+  import { decisionEvent, repairEvent } from './lib/api';
   import type { Workshop } from './lib/workshop.svelte';
 
   let { room }: { room: Workshop } = $props();
+  const names: Record<string, { name: string }> = visitors;
   const jars: Record<string, { name: string }> = ingredients;
   let state = $derived(room.recovery);
   let result = $derived(state?.phase === 'confirmed' ? state.result : null);
@@ -45,6 +46,8 @@
               Workshop started
             {:else if state.event === repairEvent}
               Loom mended
+            {:else if state.event === decisionEvent && result?.letter}
+              {names[result.letter.visitor].name}’s letter {result.letter.status}
             {:else}
               {result?.dream ? 'Dream woven' : 'Save confirmed'}
             {/if}
@@ -61,6 +64,10 @@
         {:else if state.phase === 'confirmed' && state.event === repairEvent && result?.letter}
           <div class="pana-banner__description">
             The gold stitch revealed Orion’s letter in the Grimoire.
+          </div>
+        {:else if state.phase === 'confirmed' && state.recovered && result?.placesLeft !== undefined}
+          <div class="pana-banner__description">
+            Receipt · {result.placesLeft} of 3 places free at the time
           </div>
         {:else if result?.run}
           <div class="pana-banner__description">Workshop {result.run} · First morning</div>

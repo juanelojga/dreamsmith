@@ -11,6 +11,9 @@ import { heading, publicPage, readable } from './book';
 import type {
   BookPage,
   CommissionReply,
+  Decision,
+  DecideReply,
+  Letter,
   Dream,
   EventResult,
   NewGame,
@@ -23,6 +26,8 @@ import type {
 } from '../lib/api';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 
+type EventInput = Preferences | NewGame | RepairLoom | Decision;
+
 interface Db {
   count: number;
   workshop?: WorkshopReply;
@@ -32,7 +37,7 @@ interface Db {
     string,
     {
       event: string;
-      input?: Preferences | NewGame | RepairLoom;
+      input?: EventInput;
       result: EventResult & Record<string, unknown>;
     }
   >;
@@ -76,6 +81,7 @@ const common = {
 };
 const schemas = {
   repair_loom: common,
+  decide: { ...common, order: 'text', choice: 'text' } satisfies Record<keyof Decision, string>,
   new_game: { ...common, replace: 'true or false' } satisfies Record<keyof NewGame, string>,
   preferences: {
     ...common,
@@ -105,8 +111,9 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
     )
       return reject(`${key} must be ${type}.`);
   }
-  const payload = Object.fromEntries(Object.keys(fields).map((key) => [key, input[key]])) as
-    Preferences | NewGame | RepairLoom;
+  const payload = Object.fromEntries(
+    Object.keys(fields).map((key) => [key, input[key]]),
+  ) as EventInput;
   const { request_id, revision } = payload;
   if (blank.test(request_id)) return reject('A request ID is required.');
   const receipt =
@@ -120,15 +127,11 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
       return reject('This request was already used for a different action.');
     return receipt.result;
   }
-  const current = workshop(db);
+  // Keep closed offers for repeat decisions. Only public reads filter them out.
+  const current = db.workshop ?? workshop(db);
   if (current.revision !== revision)
     return reject('The Workshop changed. Review it and try again.');
-  const outcome =
-    'replace' in payload
-      ? startWorkshop(current, payload)
-      : 'music' in payload
-        ? savePreferences(current, payload)
-        : repairLoom(current, payload);
+  const outcome = applyEvent(current, payload);
   if (!outcome.ok) return outcome;
   const { result, updated } = outcome;
   db.workshop = { ...current, ...updated, revision: result.revision, summary: result.summary };
@@ -137,6 +140,51 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
     [request_id]: { event, input: payload, result: { ...result } },
   };
   return result;
+}
+
+function applyEvent(current: WorkshopReply, payload: EventInput) {
+  if ('replace' in payload) return startWorkshop(current, payload);
+  if ('music' in payload) return savePreferences(current, payload);
+  if ('choice' in payload) return decide(current, payload);
+  return repairLoom(current, payload);
+}
+
+function decide(current: WorkshopReply, { request_id, order, choice }: Decision) {
+  const { summary } = current;
+  if (summary?.status !== 'active') return reject('Start or continue a world first.');
+  if (!summary.repaired) return reject('That part of the Workshop is still locked.');
+  if (summary.phase === 'night') return reject('You cannot do that in this part of the day.');
+  const offer = current.letters.find((l) => l.id === order);
+  if (!offer) return reject('That Commission is unavailable.');
+  if (offer.status !== 'available') return reject('That step is already complete or unavailable.');
+  if (choice === 'accept' && freePlaces(current.letters) <= 0)
+    return reject('All three places are taken.');
+  const lesson = summary.day === 1 && order === '1ORI';
+  if (choice === 'decline' && lesson) return reject("Finish Orion's lesson first.");
+  if (choice !== 'accept' && choice !== 'decline') return reject('Choose accept or decline.');
+  const clue =
+    choice === 'accept' ? visitors[offer.visitor as keyof typeof visitors].clue : offer.clue;
+  const letter: Letter = {
+    ...offer,
+    status: choice === 'accept' ? 'accepted' : 'declined',
+    clue,
+    reply: null,
+  };
+  const letters = current.letters.map((l) => {
+    if (l.id === order) return letter;
+    return choice === 'accept' && l.visitor === offer.visitor ? { ...l, clue } : l;
+  });
+  const result = {
+    ok: true,
+    request_id,
+    revision: current.revision + 1,
+    summary,
+    changes: { gold: 0, ap: 0, stock: [], discoveries: [], trust: 0 },
+    letter,
+    placesLeft: freePlaces(letters),
+  } satisfies DecideReply;
+  const nextStep = lesson ? "Finish Orion's dream at the Loom." : current.nextStep;
+  return { ok: true as const, result, updated: { letters, nextStep } };
 }
 
 function repairLoom(current: WorkshopReply, { request_id }: RepairLoom) {
@@ -355,6 +403,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     preferences: (db, input) => commit(db, 'preferences', input),
     new_game: (db, input) => commit(db, 'new_game', input),
     repair_loom: (db, input) => commit(db, 'repair_loom', input),
+    decide: (db, input) => commit(db, 'decide', input),
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
 };

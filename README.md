@@ -6,7 +6,7 @@ The planned first chapter, **The First Midnight**, spans seven nights. You’ll 
 
 ## What works today
 
-The [Dreamsmith trick](com.juanelojga.dreamsmith/) can start a Workshop or continue a saved one. New game asks before replacing an active save. Starting over keeps your settings, lifetime dream count (including older installations) and Book of Years pages. It clears the old draft and personal stories. The first morning opens with a broken Loom, 120 G, 6 AP and six starter jars. Drag the shuttle to the ring or select them in order to mend the Loom for free and reveal Orion’s letter. Open the seal or choose Correspondence to inspect the request, motifs and target traits. A crafted dream shows its match, projected payout and trust change. Accepting the Commission and weaving are still planned.
+The [Dreamsmith trick](com.juanelojga.dreamsmith/) can start a Workshop or continue a saved one. New game asks before replacing an active save. Starting over keeps your settings, lifetime dream count (including older installations) and Book of Years pages. It clears the old draft and personal stories. The first morning opens with a broken Loom, 120 G, 6 AP and six starter jars. Drag the shuttle to the ring or select them in order to mend the Loom for free and reveal Orion’s letter. Open the seal or choose Correspondence to inspect the request, motifs and target traits. A crafted dream shows its match, projected payout and trust change. Accept a Commission to save its clue and reserve one of three places until delivery. Later keeps the offer open. Decline closes it for today without costing trust. Orion’s first letter cannot be declined. Accept it to see the first socket and suggested recipe. Weaving is still planned.
 
 ## Run locally
 

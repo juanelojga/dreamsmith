@@ -1,5 +1,7 @@
 import {
   HandlerError,
+  decisionEvent,
+  type Decision,
   repairEvent,
   type Api,
   type BookReply,
@@ -181,7 +183,7 @@ export class Workshop {
     this.intent = null;
   }
 
-  private reviewedIntent(reviewed: WorkshopReply) {
+  private reviewedIntent(reviewed: Pick<WorkshopReply, 'revision'>) {
     if (this.spendingFrozen) return;
     if (reviewed.revision !== this.view?.workshop.revision) {
       this.recovery = { phase: 'failed', message: STALE };
@@ -270,6 +272,38 @@ export class Workshop {
   letterError = $state('');
   private letterRequest = 0;
 
+  get canDecline() {
+    const summary = this.view?.workshop.summary;
+    return (
+      !!summary &&
+      summary.phase !== 'night' &&
+      this.terms?.letter.status === 'available' &&
+      !(summary.day === 1 && this.order === '1ORI')
+    );
+  }
+
+  get decisionPending() {
+    return (
+      this.spendingFrozen ||
+      this.letterLoading ||
+      !!this.letterError ||
+      this.terms?.revision !== this.view?.workshop.revision
+    );
+  }
+
+  async decide(reviewed: CommissionReply, choice: Decision['choice']) {
+    if (this.decisionPending || this.terms !== reviewed || this.order !== reviewed.letter.id)
+      return;
+    if (choice === 'accept' ? !reviewed.canAccept : !this.canDecline) return;
+    const intent = this.reviewedIntent(reviewed);
+    if (intent)
+      await this.submit(
+        decisionEvent,
+        { ...intent, order: reviewed.letter.id, choice },
+        this.api.decide,
+      );
+  }
+
   async inspect(order: string | null) {
     const request = ++this.letterRequest;
     const current = this.view?.workshop;
@@ -291,7 +325,10 @@ export class Workshop {
       this.terms = result;
       this.letterError = '';
     } catch (error) {
-      if (request === this.letterRequest) this.letterError = readError(error);
+      if (request === this.letterRequest) {
+        if (this.terms?.revision !== current.revision) this.terms = null;
+        this.letterError = readError(error);
+      }
     } finally {
       if (request === this.letterRequest) this.letterLoading = false;
     }

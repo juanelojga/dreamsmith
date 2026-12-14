@@ -1,3 +1,4 @@
+import accepted from '../../../tests/decide.json';
 import orion from '../../../tests/commission.json';
 import mended from '../../../tests/repair-loom.json';
 import first from '../../../tests/new-game.json';
@@ -460,4 +461,121 @@ it('rejects unreadable Commission dreams before displaying saved data', async ()
     );
   }
   localStorage.clear();
+});
+
+describe('Commission decisions through the Mock SDK', () => {
+  afterEach(() => localStorage.clear());
+  const sdk = Trick({ id: 'com.juanelojga.dreamsmith' });
+  const api = createApi(sdk);
+  const input = {
+    request_id: 'accept-orion',
+    revision: 2,
+    order: '1ORI',
+    choice: 'accept',
+  } as const;
+  it('matches the first acceptance, guards its revision and recovers its receipt', async () => {
+    await api.newGame({ request_id: 'start', revision: 0, replace: false });
+    await api.repairLoom({ request_id: 'mend', revision: 1 });
+    expect(await api.decide(input)).toEqual(accepted);
+    expect(await api.workshop()).toMatchObject({
+      letters: [accepted.letter],
+      nextStep: "Finish Orion's dream at the Loom.",
+    });
+    expect(await api.commission({ order: '1ORI' })).toEqual({
+      ...orion,
+      revision: 3,
+      letter: accepted.letter,
+      canAccept: false,
+    });
+    await expect(api.decide({ ...input, choice: 'decline' })).rejects.toThrow(
+      'This request was already used for a different action.',
+    );
+    await expect(api.decide({ ...input, request_id: 'stale' })).rejects.toThrow(
+      'The Workshop changed. Review it and try again.',
+    );
+    await api.newGame({ request_id: 'restart', revision: 3, replace: true });
+    expect(await api.decide(input)).toEqual(accepted);
+    expect(await api.receipt({ request_id: input.request_id })).toEqual({
+      ok: true,
+      revision: 4,
+      found: true,
+      event: 'decide',
+      result: accepted,
+    });
+    expect((await api.workshop()).letters).toEqual([]);
+  });
+  it('checks the lesson and typed fields before changing anything', async () => {
+    await expect(api.decide({ ...input, revision: 0 })).rejects.toThrow(
+      'Start or continue a world first.',
+    );
+    await api.newGame({ request_id: 'start', revision: 0, replace: false });
+    await expect(api.decide({ ...input, revision: 1 })).rejects.toThrow(
+      'That part of the Workshop is still locked.',
+    );
+    await api.repairLoom({ request_id: 'mend', revision: 1 });
+    const before = await api.workshop();
+    for (const [fields, error] of [
+      [{ choice: undefined }, 'Missing choice.'],
+      [{ order: false }, 'order must be text.'],
+      [{ order: '1ori', choice: 'later' }, 'That Commission is unavailable.'],
+      [{ choice: 'decline' }, "Finish Orion's lesson first."],
+      [{ choice: 'later' }, 'Choose accept or decline.'],
+    ] as const) {
+      expect(await sdk.sendEvent('decide', { ...input, ...fields })).toEqual({ ok: false, error });
+    }
+    expect(await api.workshop()).toEqual(before);
+  });
+
+  it('counts carried work and closes only the declined offer, even at capacity', async () => {
+    const available = {
+      ...mended.letter,
+      id: '3ORI',
+      dueDay: 3,
+      trust: 21,
+      clue: 'Let the sky hold still.',
+    };
+    const carried = [
+      { ...weave.letter, id: '2ROW', visitor: 'ROW', late: true },
+      { ...resume.letters[0], id: '2CLK', visitor: 'CLK', late: true },
+    ];
+    const elara = { ...available, id: '3ELA', visitor: 'ELA', clue: null };
+    const day = {
+      ...resume,
+      summary: { ...resume.summary, day: 3, phase: 'afternoon' },
+      letters: [...carried, available, elara],
+      nextStep: 'Read your letters in Correspondence.',
+    };
+    localStorage.setItem('mock-' + api.trickId, JSON.stringify({ count: 1, workshop: day }));
+    const third = await api.decide({ ...input, order: '3ELA', revision: 19 });
+    expect(third.placesLeft).toBe(0);
+    expect(third.letter.clue).toBe('Surprise me with something alive.');
+    const fourth = { ...input, order: '3ORI', revision: 20, request_id: 'fourth' };
+    await expect(api.decide(fourth)).rejects.toThrow('All three places are taken.');
+    expect((await api.commission({ order: '3ORI' })).canAccept).toBe(false);
+    const declined = await api.decide({ ...fourth, choice: 'decline' });
+    expect(declined).toEqual({
+      ...third,
+      request_id: 'fourth',
+      revision: 21,
+      letter: { ...available, status: 'declined' },
+    });
+    await expect(api.decide({ ...fourth, revision: 21, request_id: 'repeat' })).rejects.toThrow(
+      'That step is already complete or unavailable.',
+    );
+    expect(await api.workshop()).toEqual({
+      ...day,
+      revision: 21,
+      letters: [...carried, third.letter],
+    });
+    localStorage.setItem(
+      'mock-' + api.trickId,
+      JSON.stringify({
+        count: 1,
+        workshop: { ...day, summary: { ...day.summary, phase: 'night' } },
+      }),
+    );
+    await expect(api.decide({ ...input, revision: 19, order: 'missing' })).rejects.toThrow(
+      'You cannot do that in this part of the day.',
+    );
+  });
 });

@@ -1,0 +1,32 @@
+{
+  "ok": true,
+  "request_id": "accept-orion",
+  "revision": 3,
+  "summary": {
+    "run": 1,
+    "status": "active",
+    "day": 1,
+    "cycle": 1,
+    "phase": "morning",
+    "gold": 120,
+    "ap": 6,
+    "repaired": true
+  },
+  "changes": { "gold": 0, "ap": 0, "stock": [], "discoveries": [], "trust": 0 },
+  "letter": {
+    "id": "1ORI",
+    "visitor": "ORI",
+    "request": "A peaceful voyage among stars",
+    "tier": "R",
+    "fee": 70,
+    "dueDay": 1,
+    "status": "accepted",
+    "late": false,
+    "clue": "Let the sky hold still.",
+    "trust": 0,
+    "dream": null,
+    "payout": null,
+    "reply": null
+  },
+  "placesLeft": 2
+}

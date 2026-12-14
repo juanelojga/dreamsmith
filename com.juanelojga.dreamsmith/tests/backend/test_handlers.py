@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any
 
 from saves import (
+    ACCEPT,
+    ACCEPTED,
     BOOK,
     FIRST,
     MEND,
@@ -361,6 +363,106 @@ class Handlers(unittest.TestCase):
             self.assertEqual(self.run_handler("QUERY", "commission", order="1ORI"), ORION)
         self.assertEqual(self.run_handler("QUERY", "workshop"), before)
         self.assertEqual(self.run_handler("QUERY", "overview"), {"ok": True, "count": 0})
+
+    def test_decide_replies(self) -> None:
+        def decide(**fields: object) -> dict[str, Any]:
+            return self.run_handler("EVENT", "decide", **{**ACCEPT, **fields})
+
+        for key in ACCEPT:
+            payload = {k: v for k, v in ACCEPT.items() if k != key}
+            self.assertEqual(
+                self.run_handler("EVENT", "decide", **payload),
+                {"ok": False, "error": f"Missing {key}."},
+            )
+        cases: list[tuple[dict[str, object], str]] = [
+            ({"choice": False}, "choice must be text."),
+            ({"order": 1}, "order must be text."),
+            ({"revision": 0}, "Start or continue a world first."),
+        ]
+        for fields, message in cases:
+            self.assertEqual(decide(**fields), {"ok": False, "error": message})
+        self.run_handler("EVENT", "new_game", **START)
+        self.assertEqual(
+            decide(revision=1), {"ok": False, "error": "That part of the Workshop is still locked."}
+        )
+        self.run_handler("EVENT", "repair_loom", **MEND)
+        before = self.run_handler("QUERY", "workshop")
+        with interrupt_receipt(self.data):
+            self.assertEqual(decide(), {"ok": False, "error": "Something went wrong. Try again."})
+        self.assertEqual(self.run_handler("QUERY", "workshop"), before)
+        self.assertFalse(self.run_handler("QUERY", "receipt", request_id="accept-orion")["found"])
+        self.assertEqual(
+            decide(choice="decline"), {"ok": False, "error": "Finish Orion's lesson first."}
+        )
+        self.assertEqual(decide(), ACCEPTED)
+        after = self.run_handler("QUERY", "workshop")
+        self.assertEqual(after["letters"], [ACCEPTED["letter"]])
+        self.assertEqual(
+            decide(choice="decline"),
+            {"ok": False, "error": "This request was already used for a different action."},
+        )
+        self.assertEqual(
+            decide(request_id="stale"),
+            {"ok": False, "error": "The Workshop changed. Review it and try again."},
+        )
+        self.assertEqual(
+            decide(request_id="repeat", revision=3),
+            {"ok": False, "error": "That step is already complete or unavailable."},
+        )
+        self.assertEqual(self.run_handler("QUERY", "workshop"), after)
+        self.run_handler("EVENT", "preferences", **{**PREFERENCES, "revision": 3})
+        self.assertEqual(decide(), ACCEPTED)
+        self.assertEqual(
+            self.run_handler("QUERY", "receipt", request_id="accept-orion"),
+            {"ok": True, "revision": 4, "found": True, "event": "decide", "result": ACCEPTED},
+        )
+
+    def test_decline_without_a_clue_can_be_recovered_after_the_offer_closes(self) -> None:
+        self.run_handler("EVENT", "new_game", **START)
+        self.run_handler("EVENT", "repair_loom", **MEND)
+        with sqlite3.connect(self.data / "data.db") as conn:
+            conn.executescript("""
+                UPDATE worlds SET day=2;
+                UPDATE commissions SET status='resolved';
+                UPDATE visitors SET trust=15 WHERE visitor='ELA';
+                INSERT INTO commissions(run,id,visitor,due_day,status,late)
+                  VALUES (1,'2ELA','ELA',2,'available',0);
+            """)
+        conn.close()
+        before = self.run_handler("QUERY", "workshop")
+        fields = {**ACCEPT, "order": "2ELA", "choice": "decline", "request_id": "decline-elara"}
+        expected = {
+            **ACCEPTED,
+            "request_id": "decline-elara",
+            "summary": {**MENDED["summary"], "day": 2},
+            "letter": {
+                **MENDED["letter"],
+                "id": "2ELA",
+                "visitor": "ELA",
+                "tier": "P",
+                "fee": 100,
+                "request": "A color never painted",
+                "dueDay": 2,
+                "status": "declined",
+                "trust": 15,
+            },
+            "placesLeft": 3,
+        }
+        with interrupt_receipt(self.data):
+            self.assertEqual(
+                self.run_handler("EVENT", "decide", **fields),
+                {"ok": False, "error": "Something went wrong. Try again."},
+            )
+        self.assertEqual(self.run_handler("QUERY", "workshop"), before)
+        self.assertEqual(self.run_handler("EVENT", "decide", **fields), expected)
+        self.assertEqual(
+            self.run_handler("QUERY", "commission", order="2ELA"),
+            {"ok": False, "error": "That Commission is unavailable."},
+        )
+        self.assertEqual(self.run_handler("EVENT", "decide", **fields), expected)
+        self.assertEqual(
+            self.run_handler("QUERY", "receipt", request_id="decline-elara")["result"], expected
+        )
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 

@@ -47,6 +47,19 @@ export type Settings = {
 
 export type Preferences = Settings & { request_id: string; revision: number };
 
+export const decisionEvent = 'decide';
+export type Decision = {
+  request_id: string;
+  revision: number;
+  order: string;
+  choice: 'accept' | 'decline';
+};
+export interface DecideReply extends WorkshopEvent {
+  summary: Summary;
+  letter: Letter;
+  placesLeft: number;
+}
+
 export const repairEvent = 'repair_loom';
 export type RepairLoom = { request_id: string; revision: number };
 export type NewGame = { request_id: string; revision: number; replace: boolean };
@@ -148,7 +161,9 @@ export interface EventResult extends Result {
   request_id: string;
   revision: number;
   run?: number;
+  summary?: Summary | null;
   letter?: Letter;
+  placesLeft?: number;
   settings?: Settings;
   dream?: { id: number; slots: string; match: number };
   changes?: { gold: number; ap: number };
@@ -207,6 +222,7 @@ export function createApi(trick: TrickSdk) {
     repairLoom: (input: RepairLoom) => call(trick.sendEvent<RepairLoomReply>(repairEvent, input)),
     commission: (input: { order: string }) =>
       call(trick.query<CommissionReply>('commission', input)),
+    decide: (input: Decision) => call(trick.sendEvent<DecideReply>(decisionEvent, input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

@@ -370,4 +370,30 @@ describe('Loom repair through the Mock SDK', () => {
     expect(await api.workshop()).toEqual(after);
     expect((await api.receipt({ request_id: 'second' })).found).toBe(false);
   });
+
+  it('rejects an inconsistent extra letter without overwriting the Workshop', async () => {
+    const broken = { ...resume, summary: { ...resume.summary, repaired: false } };
+    localStorage.setItem('mock-' + sdk.id, JSON.stringify({ count: 0, workshop: broken }));
+    await expect(api.repairLoom({ request_id: 'other', revision: 19 })).rejects.toThrow(
+      'Something went wrong. Try again.',
+    );
+    expect(await api.workshop()).toEqual(broken);
+  });
+
+  it('checks the phase before a repeated repair in the Mock SDK', async () => {
+    localStorage.setItem(
+      'mock-' + sdk.id,
+      JSON.stringify({
+        count: 0,
+        workshop: {
+          ...resume,
+          summary: { ...resume.summary, phase: 'afternoon' },
+        },
+      }),
+    );
+
+    await expect(api.repairLoom({ request_id: 'other', revision: 19 })).rejects.toThrow(
+      'You cannot do that in this part of the day.',
+    );
+  });
 });

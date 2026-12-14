@@ -459,3 +459,20 @@ it('returns a missed shuttle without an Event, then lets a drag reach the ring',
     revision: 1,
   });
 });
+
+it('shows the saved stitch without announcing a local success when chat repairs first', async () => {
+  const api = createApi(Trick({ id }));
+  await api.newGame({ request_id: 'first', revision: 0, replace: false });
+  render(App, { api });
+  await fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+  const shuttle = screen.getByRole('button', { name: 'Shuttle' });
+  await fireEvent.keyDown(shuttle, { key: 'Enter' });
+  await api.repairLoom({ request_id: 'chat', revision: 1 });
+  await fireEvent.click(screen.getByRole('button', { name: 'Ring' }));
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'The Workshop changed. Review it and try again.',
+  );
+  await screen.findByText('A peaceful voyage among stars');
+  expect(screen.getByRole('img', { name: /gold stitch/i })).toBeTruthy();
+  expect(screen.queryByText(/soft click/i)).toBeNull();
+});

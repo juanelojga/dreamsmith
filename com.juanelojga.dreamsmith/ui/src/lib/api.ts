@@ -47,6 +47,7 @@ export type Settings = {
 
 export type Preferences = Settings & { request_id: string; revision: number };
 
+export const repairEvent = 'repair_loom';
 export type RepairLoom = { request_id: string; revision: number };
 export type NewGame = { request_id: string; revision: number; replace: boolean };
 
@@ -189,7 +190,7 @@ export function createApi(trick: TrickSdk) {
     book: (input: { entry: string }) => call(trick.query<BookReply>('book', input)),
     receipt: (input: { request_id: string }) => call(trick.query<ReceiptReply>('receipt', input)),
     newGame: (input: NewGame) => call(trick.sendEvent<NewGameReply>('new_game', input)),
-    repairLoom: (input: RepairLoom) => call(trick.sendEvent<RepairLoomReply>('repair_loom', input)),
+    repairLoom: (input: RepairLoom) => call(trick.sendEvent<RepairLoomReply>(repairEvent, input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

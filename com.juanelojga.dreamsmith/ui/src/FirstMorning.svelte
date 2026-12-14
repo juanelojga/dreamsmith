@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { WorkshopReply } from './lib/api';
+  import { repairEvent, type WorkshopReply } from './lib/api';
   import type { Workshop } from './lib/workshop.svelte';
 
   import LoomArt from './LoomArt.svelte';
@@ -8,7 +8,10 @@
   let { room, save }: { room: Workshop; save: WorkshopReply } = $props();
   let repaired = $derived(save.summary?.repaired);
   let selected = $state(false);
-  let caption = $state<HTMLParagraphElement>();
+  let attempted = $state(false);
+  let confirmed = $derived(
+    attempted && room.recovery?.phase === 'confirmed' && room.recovery.event === repairEvent,
+  );
 
   let missed = $state(false);
   let overRing = $state(false);
@@ -16,6 +19,13 @@
   const drag: PanaDragOptions = {
     itemSelector: '[data-shuttle]:not([aria-disabled="true"])',
     getId: () => 'shuttle',
+    // Pana lifts the copy out of the Workshop's text zoom into the viewport.
+    renderFloating: (el) => {
+      const copy = el.cloneNode(true) as HTMLElement;
+      copy.style.height = el.getBoundingClientRect().height + 'px';
+      copy.removeAttribute('tabindex');
+      return copy;
+    },
     lists: () => (ring ? [{ id: 'ring', el: ring }] : []),
     itemsIn: () => [],
     onMove: (_, target) => {
@@ -27,7 +37,7 @@
     },
     onDrop: () => {
       overRing = false;
-      void mend();
+      mend();
     },
   };
 
@@ -36,14 +46,16 @@
     if (!room.spendingFrozen) selected = !selected;
   }
 
-  async function mend() {
+  function mend() {
     if (room.spendingFrozen) return;
     missed = false;
-    await room.repairLoom(save);
-    if (repaired && caption) {
-      caption.focus();
-      clickSound(save.settings.effects);
-    }
+    attempted = true;
+    void room.repairLoom(save);
+  }
+
+  function celebrate(caption: HTMLParagraphElement) {
+    caption.focus();
+    clickSound(save.settings.effects);
   }
 
   function clickSound(volume: number) {
@@ -127,10 +139,12 @@
     </button>
   {/if}
 </div>
-{#if repaired}
-  <p tabindex="-1" bind:this={caption}>
+{#if repaired && confirmed}
+  <p tabindex="-1" use:celebrate>
     A soft click. The cat’s ears perk up. Orion’s letter slips from the Grimoire.
   </p>
+{:else if repaired}
+  <p>The gold stitch holds. Orion’s letter is in the Grimoire.</p>
 {/if}
 
 <style>
@@ -164,6 +178,7 @@
     width: 100%;
   }
   .shuttle:global(.pana-drag-floating) {
+    position: fixed;
     left: 0;
     top: 0;
   }
@@ -191,6 +206,7 @@
   .overRing,
   .shuttle[aria-pressed='true'] {
     outline: var(--pana-focus-ring-width) solid var(--pana-color-text-primary);
-    box-shadow: 0 0 0 5px var(--pana-color-background-surface);
+    outline-offset: var(--pana-focus-ring-width);
+    border: var(--pana-focus-ring-width) solid var(--pana-color-background-surface);
   }
 </style>

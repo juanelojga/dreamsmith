@@ -383,6 +383,34 @@ class RepairLoomTest(unittest.TestCase):
             },
         )
 
+    def test_wrong_phase_precedes_repeat_repair(self) -> None:
+        trick.call("workshop", app_support=self.data)
+        saved_workshop(self.data)
+        with sqlite3.connect(self.data / "data.db") as conn:
+            conn.execute("UPDATE worlds SET phase='afternoon' WHERE id=2")
+        conn.close()
+        before = trick.call("workshop", app_support=self.data)
+        self.assertEqual(
+            trick.call("repair_loom", app_support=self.data, payload={**MEND, "revision": 19}),
+            {"ok": False, "error": "You cannot do that in this part of the day."},
+        )
+        self.assertEqual(trick.call("workshop", app_support=self.data), before)
+
+    def test_unexpected_extra_letter_rolls_back_the_whole_repair(self) -> None:
+        trick.call("new_game", app_support=self.data, payload=START)
+        with sqlite3.connect(self.data / "data.db") as conn:
+            conn.execute(
+                """INSERT INTO commissions(run,id,visitor,due_day,status,late)
+                   VALUES (1,'1ROW','ROW',1,'available',0)"""
+            )
+        conn.close()
+        before = trick.call("workshop", app_support=self.data)
+        self.assertEqual(
+            trick.call("repair_loom", app_support=self.data, payload=MEND),
+            {"ok": False, "error": "Something went wrong. Try again."},
+        )
+        self.assertEqual(trick.call("workshop", app_support=self.data), before)
+
     def test_interrupted_stitch_leaves_no_letter_grant_or_receipt(self) -> None:
         trick.call("new_game", app_support=self.data, payload=START)
         before = trick.call("workshop", app_support=self.data)

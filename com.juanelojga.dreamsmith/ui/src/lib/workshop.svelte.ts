@@ -1,5 +1,6 @@
 import {
   HandlerError,
+  repairEvent,
   type Api,
   type BookReply,
   type Draft,
@@ -179,34 +180,29 @@ export class Workshop {
     this.intent = null;
   }
 
-  async newGame(reviewed: WorkshopReply) {
+  private reviewedIntent(reviewed: WorkshopReply) {
     if (this.spendingFrozen) return;
     if (reviewed.revision !== this.view?.workshop.revision) {
       this.recovery = { phase: 'failed', message: STALE };
       return;
     }
-    await this.submit(
-      'new_game',
-      {
-        request_id: crypto.randomUUID(),
-        revision: reviewed.revision,
-        replace: reviewed.summary !== null,
-      },
-      this.api.newGame,
-    );
+    return { request_id: crypto.randomUUID(), revision: reviewed.revision };
+  }
+
+  async newGame(reviewed: WorkshopReply) {
+    const intent = this.reviewedIntent(reviewed);
+    if (intent)
+      await this.submit(
+        'new_game',
+        { ...intent, replace: reviewed.summary !== null },
+        this.api.newGame,
+      );
   }
 
   async repairLoom(reviewed: WorkshopReply) {
-    if (this.spendingFrozen || !reviewed.summary || reviewed.summary.repaired) return;
-    if (reviewed.revision !== this.view?.workshop.revision) {
-      this.recovery = { phase: 'failed', message: STALE };
-      return;
-    }
-    await this.submit(
-      'repair_loom',
-      { request_id: crypto.randomUUID(), revision: reviewed.revision },
-      this.api.repairLoom,
-    );
+    if (!reviewed.summary || reviewed.summary.repaired) return;
+    const intent = this.reviewedIntent(reviewed);
+    if (intent) await this.submit(repairEvent, intent, this.api.repairLoom);
   }
 
   beginSettings(keepEdits = false) {

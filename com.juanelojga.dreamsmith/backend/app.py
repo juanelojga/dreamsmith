@@ -739,10 +739,10 @@ def mend_loom(
     conn: sqlite3.Connection, profile: sqlite3.Row, _fields: dict[str, Any]
 ) -> dict[str, object]:
     run = profile["current_run"]
-    if profile["repaired"] or profile["day"] != 1:
-        raise Fail("That step is already complete or unavailable.")
     if profile["phase"] != "morning":
         raise Fail("You cannot do that in this part of the day.")
+    if profile["repaired"] or profile["day"] != 1:
+        raise Fail("That step is already complete or unavailable.")
     conn.execute("UPDATE worlds SET repaired=1 WHERE id=?", (run,))
     conn.execute("INSERT INTO discoveries(run,id,day,source) VALUES (?,'L01',1,'repair')", (run,))
     conn.execute(

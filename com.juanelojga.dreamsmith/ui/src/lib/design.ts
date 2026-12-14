@@ -16,6 +16,7 @@ export function toast(message: string, options: Omit<PanaToastOptions, 'message'
 export interface PanaDragOptions {
   itemSelector: string;
   getId(el: HTMLElement): string;
+  renderFloating(el: HTMLElement): HTMLElement;
   lists(): { id: string; el: HTMLElement }[];
   itemsIn(id: string): HTMLElement[];
   onMove(id: string, target: { list: string } | null): void;

@@ -112,36 +112,15 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
   const current = workshop(db);
   if (current.revision !== revision)
     return reject('The Workshop changed. Review it and try again.');
-  const result =
+  const outcome =
     'replace' in payload
       ? startWorkshop(current, payload)
       : 'music' in payload
         ? savePreferences(current, payload)
         : repairLoom(current, payload);
-  if (!result.ok) return result;
-  db.workshop =
-    'run' in result
-      ? {
-          ...current,
-          revision: result.revision,
-          summary: result.summary,
-          draft: result.draft,
-          influence: [0, 0, 0, 0, 0, 0],
-          letters: [],
-          unlocks: [],
-          townSequence: 0,
-          nextStep: 'Mend the Loom.',
-        }
-      : 'letter' in result
-        ? {
-            ...current,
-            revision: result.revision,
-            summary: result.summary,
-            letters: [result.letter],
-            unlocks: ['loom', 'correspondence'],
-            nextStep: "Read Orion's letter.",
-          }
-        : { ...current, revision: result.revision, settings: result.settings };
+  if (!outcome.ok) return outcome;
+  const { result, updated } = outcome;
+  db.workshop = { ...current, ...updated, revision: result.revision, summary: result.summary };
   db.receipts = {
     ...db.receipts,
     [request_id]: { event, input: payload, result: { ...result } },
@@ -152,10 +131,11 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
 function repairLoom(current: WorkshopReply, { request_id }: RepairLoom) {
   const { summary } = current;
   if (!summary) return reject('Start or continue a world first.');
+  if (summary.phase !== 'morning') return reject('You cannot do that in this part of the day.');
   if (summary.repaired || summary.day !== 1)
     return reject('That step is already complete or unavailable.');
-  if (summary.phase !== 'morning') return reject('You cannot do that in this part of the day.');
-  return {
+  if (current.letters.length) return reject('Something went wrong. Try again.');
+  const result = {
     ok: true,
     request_id,
     revision: current.revision + 1,
@@ -177,12 +157,21 @@ function repairLoom(current: WorkshopReply, { request_id }: RepairLoom) {
       reply: null,
     },
   } satisfies RepairLoomReply;
+  return {
+    ok: true as const,
+    result,
+    updated: {
+      letters: [result.letter],
+      unlocks: ['loom', 'correspondence'],
+      nextStep: "Read Orion's letter.",
+    },
+  };
 }
 
 function startWorkshop(current: WorkshopReply, { request_id, replace }: NewGame) {
   if (current.summary && !replace) return reject('Confirm before replacing your current world.');
   const run = (current.summary?.run ?? 0) + 1;
-  return {
+  const result = {
     ok: true,
     request_id,
     revision: current.revision + 1,
@@ -206,6 +195,18 @@ function startWorkshop(current: WorkshopReply, { request_id, replace }: NewGame)
       trust: 0,
     },
   } satisfies NewGameReply;
+  return {
+    ok: true as const,
+    result,
+    updated: {
+      draft: result.draft,
+      influence: [0, 0, 0, 0, 0, 0],
+      letters: [],
+      unlocks: [],
+      townSequence: 0,
+      nextStep: 'Mend the Loom.',
+    },
+  };
 }
 
 function savePreferences(
@@ -223,7 +224,7 @@ function savePreferences(
   )
     return reject('Check the volume, text size and shortcut keys.');
   if (new Set(keys).size !== 4) return reject('Two actions cannot use the same key.');
-  return {
+  const result = {
     ok: true,
     request_id,
     revision: current.revision + 1,
@@ -231,6 +232,7 @@ function savePreferences(
     changes: { gold: 0, ap: 0, stock: [], discoveries: [], trust: 0 },
     settings,
   } satisfies PreferencesReply;
+  return { ok: true as const, result, updated: { settings } };
 }
 
 type Role = 'owner' | 'guest';

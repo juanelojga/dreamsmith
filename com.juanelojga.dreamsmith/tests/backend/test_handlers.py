@@ -4,6 +4,7 @@ plus the manifest checks the validator and the installer make."""
 
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -23,6 +24,7 @@ class Handlers(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        self.run_script = RUN
         self.data = Path(tmp.name) / "data"  # install.sh creates it
         self.env = {**os.environ, "TRICK_APP_SUPPORT": str(self.data)}
         for _ in range(2):  # install.sh must be safe to run again
@@ -36,7 +38,7 @@ class Handlers(unittest.TestCase):
             else:
                 env[f"TRICK_PARAM_{key.upper()}"] = str(value)
         out = subprocess.run(
-            ["bash", RUN],
+            ["bash", self.run_script],
             env=env,
             capture_output=True,
             text=True,
@@ -87,6 +89,34 @@ class Handlers(unittest.TestCase):
                 {"ok": False, "error": "Something went wrong. Try again."},
             )
             self.assertEqual(self.run_handler("QUERY", "overview"), {"ok": True, "count": 1})
+
+    def test_invalid_content_cannot_change_a_saved_workshop(self) -> None:
+        saved_workshop(self.data)
+        # Simulate a damaged installation without touching the real package.
+        package = self.data.parent / "trick"
+        shutil.copytree(ROOT / "backend", package / "backend")
+        shutil.copytree(ROOT / "scripts", package / "scripts")
+        self.run_script = package / "scripts" / "run.sh"
+        path = package / "backend" / "catalog-1.json"
+        published = path.read_text()
+        for section, key, field, value in (
+            ("ingredients", "MOO", "traits", [1]),
+            ("visitors", "ORI", "required", "Unknown"),
+            ("routes", "sea", "guarantee", "XYZ"),
+            ("reactions", "R02", "pair", ["MOO", "OCE"]),
+            ("milestones", "rooted", "grants", ["MID"]),
+            ("scenes", "01", "illustration", "99"),
+        ):
+            with self.subTest(section=section):
+                catalog = json.loads(published)
+                catalog[section][key][field] = value
+                path.write_text(json.dumps(catalog))
+                self.assertEqual(
+                    self.run_handler("QUERY", "workshop"),
+                    {"ok": False, "error": "Something went wrong. Try again."},
+                )
+        path.write_text(published)
+        self.assertEqual(self.run_handler("QUERY", "workshop"), RESUME)
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 

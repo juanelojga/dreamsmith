@@ -2,6 +2,8 @@
   import type { WorkshopReply } from './lib/api';
   import Icon from './lib/Icon.svelte';
 
+  import { milestones } from '../../backend/catalog-1.json';
+
   let { save }: { save: WorkshopReply } = $props();
   let repaired = $derived(save.summary?.repaired);
   let stations = $derived([
@@ -29,7 +31,9 @@
   <ul class="pana-list pana-list--wrap pana-list--divided" role="list">
     {#each stations as [icon, title, detail] (title)}
       <li class="pana-list__item pana-list__item--emphasized">
-        <span class="pana-list__start" aria-hidden="true"><Icon name={icon} /></span>
+        {#if save.settings.scale < 200}<span class="pana-list__start" aria-hidden="true">
+            <Icon name={icon} />
+          </span>{/if}
         <span class="pana-list__content">
           <span class="pana-list__title">{title}</span>
           <span class="pana-list__description">{detail}</span>
@@ -44,8 +48,14 @@
       </span>
     </h3>
     {#if !blooming}
-      {#if !rooted}<p>Takes root after 3 deliveries or 2 distinct routes.</p>{/if}
-      <p>Blooms after 5 deliveries or all 3 routes in a cycle.</p>
+      {#if !rooted}<p>
+          Takes root after {milestones.rooted.deliveries} deliveries or {milestones.rooted.routes} distinct
+          routes.
+        </p>{/if}
+      <p>
+        Blooms after {milestones.blooming.deliveries} deliveries or all {milestones.blooming.routes} routes
+        in a cycle.
+      </p>
     {/if}
   </div>
   <details class="pana-collapsible">

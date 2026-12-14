@@ -58,10 +58,12 @@ export interface WorkshopReply extends Result {
 
 // pana:types (npm run trick:add inserts reply types above this line)
 
+export class HandlerError extends Error {}
+
 /** A handler can fail two ways: the SDK throws (non-2xx), or it returns { ok: false }. */
 export async function call<T extends Result>(request: Promise<T>): Promise<T> {
   const r = await request;
-  if (r && r.ok === false) throw new Error(r.error || 'Something went wrong');
+  if (r && r.ok === false) throw new HandlerError(r.error || 'Something went wrong');
   return r;
 }
 

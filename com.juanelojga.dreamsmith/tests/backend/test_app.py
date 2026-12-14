@@ -35,15 +35,33 @@ class WorkshopTest(unittest.TestCase):
                 self.assertEqual(trick.call("workshop", app_support=data), RESUME)
                 self.assertEqual(trick.call("overview", app_support=data), {"ok": True, "count": 1})
 
-    def test_unknown_jar_in_saved_slots_cannot_be_shown_as_an_empty_socket(self) -> None:
+    def test_unreadable_checkpoint_never_looks_empty(self) -> None:
+        for scene, slots, tree in (
+            ("17", "MEL,XYZ,LAU,-,-", ""),
+            ("36", "", ""),
+            ("15", "", ""),
+            ("26", "", "MOO,-,-"),
+            ("26", "", "MOO,BUD,IDE,Unknown,-,-,-,-,-,-,-"),
+        ):
+            with self.subTest(scene=scene, tree=tree), tempfile.TemporaryDirectory() as data:
+                trick.call("overview", app_support=data)
+                saved_workshop(Path(data))
+                with sqlite3.connect(Path(data) / "data.db") as conn:
+                    conn.execute("UPDATE drafts SET scene=?, slots=?, tree=?", (scene, slots, tree))
+                conn.close()
+                for _ in range(2):
+                    self.assertEqual(
+                        trick.call("workshop", app_support=data),
+                        {"ok": False, "error": "Something went wrong. Try again."},
+                    )
+
+    def test_stale_selection_returns_to_room_with_draft_intact(self) -> None:
         with tempfile.TemporaryDirectory() as data:
             trick.call("overview", app_support=data)
             saved_workshop(Path(data))
             with sqlite3.connect(Path(data) / "data.db") as conn:
-                conn.execute("UPDATE drafts SET slots='MEL,XYZ,LAU,-,-'")
+                # Recipe 1 belongs to the retired run.
+                conn.execute("UPDATE drafts SET selection='1'")
             conn.close()
-            for _ in range(2):
-                self.assertEqual(
-                    trick.call("workshop", app_support=data),
-                    {"ok": False, "error": "Something went wrong. Try again."},
-                )
+            expected = {**RESUME, "draft": {**RESUME["draft"], "scene": "04", "selection": ""}}
+            self.assertEqual(trick.call("workshop", app_support=data), expected)

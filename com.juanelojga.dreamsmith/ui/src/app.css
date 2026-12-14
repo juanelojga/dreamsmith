@@ -35,7 +35,20 @@
   text-align: center;
 }
 
+.workshop.still {
+  --pana-motion-duration-fast: 0ms;
+}
+
+:root[data-theme='dark'] .window {
+  --sky-top: #0b0e2d;
+  --sky-middle: #363567;
+  --sky-horizon: #a07391;
+}
+
 .window {
+  --sky-top: #171942;
+  --sky-middle: #575098;
+  --sky-horizon: #eda889;
   display: block;
   width: 100%;
   border-radius: var(--pana-radius-container);

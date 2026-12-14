@@ -1,4 +1,4 @@
-import type { Api, Draft, WorkshopReply } from './api';
+import { HandlerError, type Api, type Draft, type WorkshopReply } from './api';
 import type { Result } from './sdk';
 
 interface View {
@@ -66,7 +66,8 @@ export class Workshop {
           this.view = { workshop, count };
       } catch (error) {
         if (!this.again)
-          this.error = error instanceof Error ? error.message : 'Something went wrong. Try again.';
+          this.error =
+            error instanceof HandlerError ? error.message : 'Check your connection and try again.';
       }
     } while (this.again);
   }

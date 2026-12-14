@@ -6,9 +6,9 @@
 <svg viewBox="0 0 540 330" aria-hidden="true" class="window">
   <defs>
     <linearGradient id="sky" x2="0" y2="1">
-      <stop stop-color="#171942" />
-      <stop offset=".46" stop-color="#575098" />
-      <stop offset=".74" stop-color="#eda889" />
+      <stop stop-color="var(--sky-top)" />
+      <stop offset=".46" stop-color="var(--sky-middle)" />
+      <stop offset=".74" stop-color="var(--sky-horizon)" />
       <stop offset="1" stop-color="#ffc887" />
     </linearGradient>
     <radialGradient id="glow">

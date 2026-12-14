@@ -303,6 +303,65 @@ def next_step(world: sqlite3.Row, letters: list[dict[str, Any]]) -> str:
     return "Read your letters in Correspondence."
 
 
+BRANCHES = {"Growth", "Discovery", "Renewal"}
+STABLE_SCENES = {f"{i:02}" for i in range(2, 31)} - {"15", "16", "19", "21", "24", "28"}
+
+
+def validate_tree(tree: str, catalog: dict[str, Any]) -> None:
+    items = catalog["ingredients"].keys() | {"-"}
+    motifs = {domain["motif"] for domain in catalog["domains"].values()} | {"-"}
+    positions = [items, *([items, items, motifs] * len(BRANCHES)), BRANCHES | {"-"}]
+    tokens = tree.split(",")
+    require(len(tokens) == len(positions))
+    require(all(token in allowed for token, allowed in zip(tokens, positions, strict=True)))
+
+
+def read_draft(
+    conn: sqlite3.Connection,
+    world: sqlite3.Row,
+    catalog: dict[str, Any],
+    letters: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    run = world["id"]
+    row = conn.execute(
+        """
+        SELECT scene, selection, commission AS "order", slots, tree FROM drafts WHERE run = ?
+        """,
+        (run,),
+    ).fetchone()
+    if not row:
+        return None
+    draft = dict(row)
+    require(draft["scene"] in STABLE_SCENES)
+    if draft["slots"]:
+        slots = draft["slots"].split(",")
+        require(len(slots) == LOOM_SOCKETS and set(slots) <= catalog["ingredients"].keys() | {"-"})
+    if draft["tree"]:
+        validate_tree(draft["tree"], catalog)
+        require(world["tree_stage"] != "locked")
+
+    selected = draft["selection"]
+    known = (
+        not selected
+        or selected in BRANCHES
+        or selected in catalog["ingredients"]
+        or selected in catalog["routes"]
+        or any(selected in (letter["visitor"], letter["id"]) for letter in letters)
+        or (
+            selected.isdecimal()
+            and conn.execute(
+                "SELECT 1 FROM recipes WHERE run=? AND id=?", (run, selected)
+            ).fetchone()
+            is not None
+        )
+    )
+    if not known:
+        draft.update(scene="04", selection="")
+    if not world["repaired"]:
+        draft.update(scene="02", selection="")
+    return draft
+
+
 def resume(conn: sqlite3.Connection, run: int) -> dict[str, object]:
     world = conn.execute(
         """
@@ -315,20 +374,7 @@ def resume(conn: sqlite3.Connection, run: int) -> dict[str, object]:
     require(world is not None)
     catalog = load_catalog(world["content_version"])
     letters = read_letters(conn, run, catalog)
-    draft = conn.execute(
-        """
-        SELECT scene, selection, commission AS "order", slots, tree FROM drafts WHERE run = ?
-    """,
-        (run,),
-    ).fetchone()
-    if draft:
-        require(draft["scene"] in catalog["scenes"])
-        if draft["slots"]:
-            slots = draft["slots"].split(",")
-            require(
-                len(slots) == LOOM_SOCKETS and set(slots) <= catalog["ingredients"].keys() | {"-"}
-            )
-
+    draft = read_draft(conn, world, catalog, letters)
     influence = json.loads(world["influence"])
     require(isinstance(influence, list) and len(influence) == len(DOMAINS))
     require(all(type(n) in (int, float) and n >= 0 for n in influence))
@@ -351,7 +397,7 @@ def resume(conn: sqlite3.Connection, run: int) -> dict[str, object]:
             "repaired": bool(world["repaired"]),
         },
         "letters": letters,
-        "draft": dict(draft) if draft else None,
+        "draft": draft,
         "unlocks": unlocks,
         "influence": influence,
         "townSequence": world["sequence"],

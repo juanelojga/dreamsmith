@@ -5,7 +5,7 @@
   import { Workshop } from './lib/workshop.svelte';
   import Stations from './Stations.svelte';
   import Somnara from './Somnara.svelte';
-  import { ingredients, visitors, scenes } from '../../backend/catalog-1.json';
+  import Checkpoint from './Checkpoint.svelte';
 
   let { api }: { api: Api } = $props();
   // The SDK belongs to this page for its lifetime.
@@ -14,15 +14,16 @@
   onMount(() => room.watch());
   let save = $derived(room.view?.workshop);
   let summary = $derived(save?.summary);
-  let draft = $derived(room.edits ?? save?.draft);
+  let draft = $derived(room.edits ?? save?.draft ?? null);
   let opened = $state<number | null>(null);
   let inside = $derived(summary && opened === summary.run);
-  const jars: Record<string, { name: string }> = ingredients;
-  const names: Record<string, { name: string }> = visitors;
-  const destinations: Record<string, { title: string }> = scenes;
 </script>
 
-<div class="workshop" style:zoom={(save?.settings.scale ?? 100) / 100}>
+<div
+  class="workshop"
+  class:still={save?.settings.reduced}
+  style:zoom={(save?.settings.scale ?? 100) / 100}
+>
   {#if room.error}
     <div class="pana-banner-frame" role="alert">
       <div class="pana-banner pana-banner--error">
@@ -55,11 +56,13 @@
         {#if !room.error}
           <div role="status" class="opening-status">
             Opening the Workshop…
-            <div
-              class="pana-skeleton"
-              aria-hidden="true"
-              style="--pana-skeleton-width:12rem;--pana-skeleton-height:1rem"
-            ></div>
+            <div aria-busy="true" aria-label="Loading the Workshop">
+              <div
+                class="pana-skeleton"
+                aria-hidden="true"
+                style="--pana-skeleton-width:12rem;--pana-skeleton-height:1rem"
+              ></div>
+            </div>
           </div>
         {/if}
       {:else if room.view}
@@ -87,31 +90,7 @@
             </button>
             <div id="checkpoint" hidden={!inside}>
               {#if inside}
-                {#if draft}
-                  <h2>{destinations[draft.scene]?.title ?? 'Workshop'}</h2>
-                  {#if draft.slots}
-                    <p>
-                      {draft.slots
-                        .split(',')
-                        .map((item) => jars[item]?.name ?? 'Empty')
-                        .join(' · ')}
-                    </p>
-                  {/if}
-                {/if}
-                {#each save.letters as letter (letter.id)}
-                  <article>
-                    <h3>
-                      {names[letter.visitor]?.name} <span class="pana-badge">{letter.status}</span>
-                    </h3>
-                    <p>{letter.request}</p>
-                    <p>
-                      {letter.fee} G base · Due day {letter.dueDay}{letter.late ? ' · Late' : ''}
-                    </p>
-                    {#if letter.clue}<p>“{letter.clue}”</p>{/if}
-                    {#if letter.reply}<p>{letter.reply}</p>{/if}
-                  </article>
-                {/each}
-                <p>Saved progress is read-only in this version.</p>
+                <Checkpoint {draft} letters={save.letters} />
               {/if}
             </div>
           </div>

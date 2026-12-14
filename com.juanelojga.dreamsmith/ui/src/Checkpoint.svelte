@@ -1,0 +1,60 @@
+<script lang="ts">
+  import type { Draft, Letter } from './lib/api';
+  import { ingredients, visitors, scenes, routes } from '../../backend/catalog-1.json';
+
+  let { draft, letters }: { draft: Draft | null; letters: Letter[] } = $props();
+  const jars: Record<string, { name: string }> = ingredients;
+  const names: Record<string, { name: string }> = visitors;
+  const destinations: Record<string, { title: string }> = scenes;
+  const places: Record<string, { name: string }> = routes;
+  const branches = ['Growth', 'Discovery', 'Renewal'];
+  const ingredient = (id: string) => (id === '-' ? 'Empty' : jars[id]?.name);
+  let tree = $derived(draft?.tree.split(','));
+
+  function selection(id: string) {
+    if (jars[id]) return 'Selected ingredient · ' + jars[id].name;
+    if (places[id]) return 'Selected route · ' + places[id].name;
+    if (names[id]) return 'Selected visitor · ' + names[id].name;
+    if (branches.includes(id)) return 'Selected branch · ' + id;
+    const letter = letters.find((letter) => letter.id === id);
+    return letter ? 'Selected letter · ' + letter.request : 'Selected recipe · ' + id;
+  }
+</script>
+
+{#if draft}
+  <h2>{destinations[draft.scene]?.title ?? 'Workshop'}</h2>
+  {#if draft.selection}<p>{selection(draft.selection)}</p>{/if}
+  {#if draft.slots}
+    <p>{draft.slots.split(',').map(ingredient).join(' · ')}</p>
+  {/if}
+  {#if draft.tree && tree}
+    <article>
+      <h3>Midnight Tree</h3>
+      <p>Root · {ingredient(tree[0])}</p>
+      {#each branches as branch, i (branch)}
+        {@const start = i * 3 + 1}
+        <p>
+          {branch} · {ingredient(tree[start])} · {ingredient(tree[start + 1])} · {tree[
+            start + 2
+          ] === '-'
+            ? 'No motif'
+            : tree[start + 2]}
+        </p>
+      {/each}
+      <p>Emphasis · {tree[10] === '-' ? 'Undecided' : tree[10]}</p>
+    </article>
+  {/if}
+{/if}
+{#each letters as letter (letter.id)}
+  <article>
+    {#if draft?.order === letter.id}<p>Current Commission</p>{/if}
+    <h3>
+      {names[letter.visitor]?.name} <span class="pana-badge">{letter.status}</span>
+    </h3>
+    <p>{letter.request}</p>
+    <p>{letter.fee} G base · Due day {letter.dueDay}{letter.late ? ' · Late' : ''}</p>
+    {#if letter.clue}<p>“{letter.clue}”</p>{/if}
+    {#if letter.reply}<p>{letter.reply}</p>{/if}
+  </article>
+{/each}
+<p>Saved progress is read-only in this version.</p>

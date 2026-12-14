@@ -6,7 +6,7 @@ The planned first chapter, **The First Midnight**, spans seven nights. You’ll 
 
 ## What works today
 
-The [Dreamsmith trick](com.juanelojga.dreamsmith/) opens a read-only workshop. Its sole query, `overview`, counts woven dreams in SQLite. A fresh workshop shows the empty loom. Crafting and commissions are still planned.
+The [Dreamsmith trick](com.juanelojga.dreamsmith/) opens a read-only Workshop. The `overview` Query counts every woven dream, including those from older installations. The `workshop` Query checks the current save and restores letters, settings and the last checkpoint. Starting a game and weaving are still planned.
 
 ## Run locally
 

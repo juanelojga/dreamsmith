@@ -4,11 +4,15 @@ plus the manifest checks the validator and the installer make."""
 
 import json
 import os
+import shutil
+import sqlite3
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+
+from saves import OPENING, RESUME, saved_workshop
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN = ROOT / "scripts" / "run.sh"
@@ -20,6 +24,7 @@ class Handlers(unittest.TestCase):
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        self.run_script = RUN
         self.data = Path(tmp.name) / "data"  # install.sh creates it
         self.env = {**os.environ, "TRICK_APP_SUPPORT": str(self.data)}
         for _ in range(2):  # install.sh must be safe to run again
@@ -33,7 +38,7 @@ class Handlers(unittest.TestCase):
             else:
                 env[f"TRICK_PARAM_{key.upper()}"] = str(value)
         out = subprocess.run(
-            ["bash", RUN],
+            ["bash", self.run_script],
             env=env,
             capture_output=True,
             text=True,
@@ -50,6 +55,68 @@ class Handlers(unittest.TestCase):
         self.assertTrue(self.data.is_dir())
         subprocess.run(["bash", ROOT / "uninstall.sh"], env=self.env, check=True, timeout=30)
         self.assertFalse(self.data.exists())
+
+    def test_workshop_reopens_fresh_and_legacy(self) -> None:
+        for count in (0, 2):
+            if count:
+                self.data = self.data.parent / "legacy"
+                self.data.mkdir()
+                self.env["TRICK_APP_SUPPORT"] = str(self.data)
+                with sqlite3.connect(self.data / "data.db") as conn:
+                    conn.executescript("""
+                        CREATE TABLE dreams(id INTEGER PRIMARY KEY);
+                        INSERT INTO dreams VALUES (3), (6);
+                        PRAGMA user_version=1;
+                    """)
+                conn.close()
+            for _ in range(2):
+                subprocess.run(["bash", ROOT / "install.sh"], env=self.env, check=True, timeout=30)
+                self.assertEqual(self.run_handler("QUERY", "workshop"), OPENING)
+                self.assertEqual(
+                    self.run_handler("QUERY", "overview"), {"ok": True, "count": count}
+                )
+
+    def test_resume_after_reinstall(self) -> None:
+        saved_workshop(self.data)
+        subprocess.run(["bash", ROOT / "install.sh"], env=self.env, check=True, timeout=30)
+        self.assertEqual(self.run_handler("QUERY", "workshop"), RESUME)
+
+    def test_incompatible_workshop_is_never_replaced(self) -> None:
+        saved_workshop(self.data, version="unknown")
+        for _ in range(2):
+            self.assertEqual(
+                self.run_handler("QUERY", "workshop"),
+                {"ok": False, "error": "Something went wrong. Try again."},
+            )
+            self.assertEqual(self.run_handler("QUERY", "overview"), {"ok": True, "count": 1})
+
+    def test_invalid_content_cannot_change_a_saved_workshop(self) -> None:
+        saved_workshop(self.data)
+        # Simulate a damaged installation without touching the real package.
+        package = self.data.parent / "trick"
+        shutil.copytree(ROOT / "backend", package / "backend")
+        shutil.copytree(ROOT / "scripts", package / "scripts")
+        self.run_script = package / "scripts" / "run.sh"
+        path = package / "backend" / "catalog-1.json"
+        published = path.read_text()
+        for section, key, field, value in (
+            ("ingredients", "MOO", "traits", [1]),
+            ("visitors", "ORI", "required", "Unknown"),
+            ("routes", "sea", "guarantee", "XYZ"),
+            ("reactions", "R02", "pair", ["MOO", "OCE"]),
+            ("milestones", "rooted", "grants", ["MID"]),
+            ("scenes", "01", "illustration", "99"),
+        ):
+            with self.subTest(section=section):
+                catalog = json.loads(published)
+                catalog[section][key][field] = value
+                path.write_text(json.dumps(catalog))
+                self.assertEqual(
+                    self.run_handler("QUERY", "workshop"),
+                    {"ok": False, "error": "Something went wrong. Try again."},
+                )
+        path.write_text(published)
+        self.assertEqual(self.run_handler("QUERY", "workshop"), RESUME)
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 

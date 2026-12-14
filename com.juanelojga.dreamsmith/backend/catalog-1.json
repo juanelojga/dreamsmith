@@ -1,0 +1,713 @@
+{
+  "version": "1",
+  "fees": {
+    "R": 70,
+    "P": 100,
+    "L": 150,
+    "X": 100
+  },
+  "ingredients": {
+    "MOO": {
+      "name": "Moonlight Fragment",
+      "family": "Celestial",
+      "traits": [30, 10, 0, 0, 5, 5, 20],
+      "price": 8,
+      "motif": "Stars",
+      "domain": "Harmony",
+      "source": "Common"
+    },
+    "MEL": {
+      "name": "Forgotten Melody",
+      "family": "Memory",
+      "traits": [5, 10, 35, 0, 10, 5, 5],
+      "price": 12,
+      "motif": "Song",
+      "domain": "Imagination",
+      "source": "Common"
+    },
+    "ORC": {
+      "name": "Midnight Orchid",
+      "family": "Botanical",
+      "traits": [0, 20, 0, 5, 35, 15, -15],
+      "price": 15,
+      "motif": "Bloom",
+      "domain": "Imagination",
+      "source": "Forest"
+    },
+    "OCE": {
+      "name": "Ocean Whisper",
+      "family": "Elemental",
+      "traits": [10, 15, 5, 35, 5, 0, 5],
+      "price": 10,
+      "motif": "Sea",
+      "domain": "Discovery",
+      "source": "Common"
+    },
+    "STA": {
+      "name": "Stardust",
+      "family": "Celestial",
+      "traits": [0, 35, 0, 15, 20, 15, -5],
+      "price": 18,
+      "motif": "Stars",
+      "domain": "Discovery",
+      "source": "Library"
+    },
+    "PEA": {
+      "name": "Silent Pearl",
+      "family": "Void",
+      "traits": [20, -5, -10, -5, -5, 10, 30],
+      "price": 9,
+      "motif": "Silence",
+      "domain": "Harmony",
+      "source": "Common"
+    },
+    "DUS": {
+      "name": "Dust of Yesterday",
+      "family": "Temporal",
+      "traits": [5, 0, 40, 0, 15, 15, -10],
+      "price": 20,
+      "motif": "Time",
+      "domain": "Prosperity",
+      "source": "Library"
+    },
+    "LAU": {
+      "name": "Bottled Laughter",
+      "family": "Emotion",
+      "traits": [25, 15, 10, 5, 10, -10, 10],
+      "price": 7,
+      "motif": "Joy",
+      "domain": "Prosperity",
+      "source": "Common"
+    },
+    "IDE": {
+      "name": "Unborn Idea",
+      "family": "Imagination",
+      "traits": [0, 20, 0, 10, 40, 15, -10],
+      "price": 16,
+      "motif": "Spark",
+      "domain": "Imagination",
+      "source": "Library"
+    },
+    "BUD": {
+      "name": "Sleeping Bud",
+      "family": "Botanical",
+      "traits": [15, 10, 5, 0, 10, 0, 15],
+      "price": 6,
+      "motif": "Seed",
+      "domain": "Abundance",
+      "source": "Common"
+    },
+    "INK": {
+      "name": "Unmapped Ink",
+      "family": "Memory",
+      "traits": [0, 10, 10, 25, 20, 10, 0],
+      "price": 11,
+      "motif": "Road",
+      "domain": "Discovery",
+      "source": "Library"
+    },
+    "BEL": {
+      "name": "Glass Bell",
+      "family": "Sound",
+      "traits": [10, 20, 20, 0, 0, 5, 10],
+      "price": 13,
+      "motif": "Song",
+      "domain": "Prosperity",
+      "source": "Stall"
+    },
+    "SHA": {
+      "name": "Mirror Shadow",
+      "family": "Void",
+      "traits": [-5, 10, 5, 10, 25, 35, -15],
+      "price": 14,
+      "motif": "Shadow",
+      "domain": "Mystery",
+      "source": "Sea"
+    },
+    "SUN": {
+      "name": "Sunlit Thread",
+      "family": "Celestial",
+      "traits": [20, 20, 0, 10, 0, -10, 10],
+      "price": 9,
+      "motif": "Sun",
+      "domain": "Abundance",
+      "source": "Stall"
+    },
+    "MOS": {
+      "name": "Velvet Moss",
+      "family": "Botanical",
+      "traits": [25, 0, 15, 0, 5, 5, 15],
+      "price": 8,
+      "motif": "Bloom",
+      "domain": "Abundance",
+      "source": "Forest"
+    },
+    "KEY": {
+      "name": "Key Without a Door",
+      "family": "Object",
+      "traits": [0, 15, 5, 20, 10, 30, -5],
+      "price": 17,
+      "motif": "Road",
+      "domain": "Mystery",
+      "source": "Stall"
+    },
+    "RAI": {
+      "name": "Rain on Glass",
+      "family": "Elemental",
+      "traits": [20, 5, 20, 0, 0, 10, 15],
+      "price": 8,
+      "motif": "Silence",
+      "domain": "Harmony",
+      "source": "Sea"
+    },
+    "COI": {
+      "name": "Market Token",
+      "family": "Object",
+      "traits": [5, 10, 25, 10, 5, 5, 10],
+      "price": 10,
+      "motif": "Time",
+      "domain": "Prosperity",
+      "source": "Stall"
+    },
+    "FOG": {
+      "name": "Folded Fog",
+      "family": "Elemental",
+      "traits": [10, 5, 0, 10, 15, 30, -5],
+      "price": 12,
+      "motif": "Shadow",
+      "domain": "Mystery",
+      "source": "Forest"
+    },
+    "KTE": {
+      "name": "Paper Kite",
+      "family": "Object",
+      "traits": [5, 20, 5, 30, 15, 0, 5],
+      "price": 12,
+      "motif": "Wind",
+      "domain": "Discovery",
+      "source": "Sea"
+    },
+    "SEC": {
+      "name": "Fragment of the Final Second",
+      "family": "Temporal",
+      "traits": [0, 20, 30, 10, 15, 10, 10],
+      "price": null,
+      "motif": "Time",
+      "domain": "Prosperity",
+      "source": "Tree takes root"
+    },
+    "SEE": {
+      "name": "Seed of Tomorrow",
+      "family": "Botanical",
+      "traits": [15, 20, 5, 10, 30, 0, 10],
+      "price": null,
+      "motif": "Seed",
+      "domain": "Abundance",
+      "source": "Tree takes root"
+    },
+    "MID": {
+      "name": "Bottled Midnight",
+      "family": "Celestial",
+      "traits": [5, 40, 0, 15, 20, 20, 5],
+      "price": null,
+      "motif": "Stars",
+      "domain": "Discovery",
+      "source": "Tree blooms"
+    },
+    "PRO": {
+      "name": "Unwritten Promise",
+      "family": "Imagination",
+      "traits": [10, 15, 5, 10, 35, 15, 0],
+      "price": null,
+      "motif": "Spark",
+      "domain": "Imagination",
+      "source": "Tree takes root"
+    },
+    "ECH": {
+      "name": "Echo of the Passing Year",
+      "family": "Memory",
+      "traits": [15, 10, 35, 0, 5, 15, 10],
+      "price": null,
+      "motif": "Song",
+      "domain": "Harmony",
+      "source": "Pearl barter"
+    }
+  },
+  "visitors": {
+    "ORI": {
+      "name": "Orion",
+      "request": "A peaceful voyage among stars",
+      "tier": "R",
+      "target": [90, 60, 50, 25, 30, 10, 90],
+      "critical": ["S", "T"],
+      "required": "Stars",
+      "forbidden": null,
+      "domain": "Harmony",
+      "clue": "Let the sky hold still.",
+      "replies": [
+        "“I counted a new star.” Light the telescope.",
+        "“I slept through dawn.” Open the shutters.",
+        "“Even a flicker was enough.” Leave a candle."
+      ]
+    },
+    "CLK": {
+      "name": "Clockmaker",
+      "request": "A day without clocks",
+      "tier": "R",
+      "target": [70, 55, 55, 25, 45, 30, 70],
+      "critical": ["S", "N"],
+      "required": "Silence",
+      "forbidden": "Time",
+      "domain": "Harmony",
+      "clue": "I miss quiet afternoons.",
+      "replies": [
+        "“The square heard the snow.” Still the clock hands.",
+        "“I took a long lunch.” Add a bench.",
+        "“The ticking followed me.” Hang a muffler."
+      ]
+    },
+    "CAR": {
+      "name": "Cartographer",
+      "request": "Land beyond the map",
+      "tier": "P",
+      "target": [35, 65, 30, 85, 75, 60, 45],
+      "critical": ["A", "I"],
+      "required": "Road",
+      "forbidden": null,
+      "domain": "Discovery",
+      "clue": "Leave the last road unfinished.",
+      "replies": [
+        "“I drew past the margin.” Extend the road.",
+        "“I found a footpath.” Add a sign.",
+        "“I'll try another bearing.” Turn the compass."
+      ]
+    },
+    "ROW": {
+      "name": "Rowan",
+      "request": "A familiar sea and a new island",
+      "tier": "P",
+      "target": [60, 80, 50, 80, 65, 30, 50],
+      "critical": ["N", "A"],
+      "required": "Sea",
+      "forbidden": null,
+      "domain": "Discovery",
+      "clue": "I want to recognize the waves, but just once I'd like to be surprised by the shore.",
+      "replies": [
+        "“There was land beyond the edge.” Add an island chart and red sail.",
+        "“I knew that harbor.” Light the pier.",
+        "“I lost the shore.” Leave a folded chart."
+      ]
+    },
+    "ELA": {
+      "name": "Elara",
+      "request": "A color never painted",
+      "tier": "P",
+      "target": [30, 90, 25, 45, 95, 55, 40],
+      "critical": ["W", "I"],
+      "required": "Bloom",
+      "forbidden": null,
+      "domain": "Imagination",
+      "clue": "Surprise me with something alive.",
+      "replies": [
+        "“This color grows.” Paint a flowering mural.",
+        "“I kept a swatch.” Tint the gallery.",
+        "“I'll start with a sketch.” Hang an outline."
+      ]
+    },
+    "MER": {
+      "name": "Nameless Merchant",
+      "request": "A face that cannot exist",
+      "tier": "X",
+      "target": [20, 75, 20, 55, 90, 90, 10],
+      "critical": ["I", "M"],
+      "required": "Shadow",
+      "forbidden": "Sun",
+      "domain": "Mystery",
+      "clue": "No daylight, please.",
+      "replies": [
+        "“We met between reflections.” Add a masked silhouette.",
+        "“I almost knew them.” Fog a mirror.",
+        "“The face slipped away.” Leave an empty frame."
+      ]
+    },
+    "KEE": {
+      "name": "Keeper of Years",
+      "request": "A vanished market",
+      "tier": "L",
+      "target": [55, 70, 95, 30, 65, 45, 65],
+      "critical": ["N", "W"],
+      "required": "Time",
+      "forbidden": null,
+      "domain": "Prosperity",
+      "clue": "Remember the last market bell.",
+      "replies": [
+        "“The old stalls are singing.” Raise striped awnings.",
+        "“I recognized the tune.” Hang a bell.",
+        "“There was only an echo.” Leave a faded ribbon."
+      ]
+    },
+    "DRE": {
+      "name": "Dreamless One",
+      "request": "A seed's first dream",
+      "tier": "P",
+      "target": [80, 70, 40, 25, 65, 20, 75],
+      "critical": ["S", "I"],
+      "required": "Seed",
+      "forbidden": "Shadow",
+      "domain": "Abundance",
+      "clue": "Something small, somewhere safe.",
+      "replies": [
+        "“I woke with a garden.” Open a greenhouse.",
+        "“A leaf unfolded.” Sprout a window box.",
+        "“I felt the soil.” Leave a planted pot."
+      ]
+    }
+  },
+  "reactions": {
+    "R01": {
+      "pair": ["MOO", "OCE"],
+      "name": "Moonlit voyage",
+      "delta": {
+        "S": 10,
+        "T": 10
+      }
+    },
+    "R02": {
+      "pair": ["OCE", "MOO"],
+      "name": "Distant tide",
+      "delta": {
+        "N": 10,
+        "M": 10
+      }
+    },
+    "R03": {
+      "pair": ["MEL", "STA"],
+      "name": "Celestial chorus",
+      "delta": {
+        "W": 15
+      }
+    },
+    "R04": {
+      "pair": ["ORC", "PEA"],
+      "name": "Quiet imagination",
+      "delta": {
+        "T": 15,
+        "M": -10
+      }
+    },
+    "R05": {
+      "pair": ["BUD", "SUN"],
+      "name": "First green",
+      "delta": {
+        "I": 10,
+        "S": 10
+      }
+    },
+    "R06": {
+      "pair": ["SHA", "KEY"],
+      "name": "Door in the glass",
+      "delta": {
+        "M": 20,
+        "T": -5
+      }
+    },
+    "R07": {
+      "pair": ["DUS", "BEL"],
+      "name": "Last market bell",
+      "delta": {
+        "N": 15,
+        "W": 5
+      }
+    },
+    "R08": {
+      "pair": ["RAI", "MOS"],
+      "name": "Garden after rain",
+      "delta": {
+        "S": 15
+      }
+    },
+    "R09": {
+      "pair": ["INK", "KTE"],
+      "name": "Map in the wind",
+      "delta": {
+        "A": 15,
+        "I": 5
+      }
+    },
+    "R10": {
+      "pair": ["LAU", "COI"],
+      "name": "A crowded square",
+      "delta": {
+        "W": 10,
+        "N": 10
+      }
+    },
+    "R11": {
+      "pair": ["FOG", "IDE"],
+      "name": "Unseen shape",
+      "delta": {
+        "I": 15,
+        "M": 5
+      }
+    },
+    "R12": {
+      "pair": ["PEA", "MEL"],
+      "name": "Lullaby",
+      "delta": {
+        "S": 10,
+        "T": 10
+      }
+    }
+  },
+  "routes": {
+    "forest": {
+      "name": "Whispering Forest",
+      "guarantee": "BUD",
+      "bonuses": ["ORC", "MOS", "FOG", "MOO"],
+      "visitor": "DRE"
+    },
+    "sea": {
+      "name": "Sleeping Sea",
+      "guarantee": "OCE",
+      "bonuses": ["RAI", "KTE", "SHA", "PEA"],
+      "visitor": "ROW"
+    },
+    "library": {
+      "name": "Library of Unwritten Books",
+      "guarantee": "MEL",
+      "bonuses": ["INK", "IDE", "STA", "DUS"],
+      "visitor": "CAR"
+    }
+  },
+  "domains": {
+    "Discovery": {
+      "motif": "Sea",
+      "scene": "29",
+      "line": "“The lighthouse points beyond the chart.” A boat leaves the pier.",
+      "change": "Open a dotted sea route and inspect the island."
+    },
+    "Abundance": {
+      "motif": "Seed",
+      "scene": "29",
+      "line": "“A garden wakes overnight.” Vines climb the market roof.",
+      "change": "Open the greenhouse and inspect a seedling."
+    },
+    "Imagination": {
+      "motif": "Spark",
+      "scene": "29",
+      "line": "“The painted doors open.” A mural crosses the street.",
+      "change": "Turn a painted door to reveal a second street."
+    },
+    "Prosperity": {
+      "motif": "Time",
+      "scene": "29",
+      "line": "“The square remembers its song.” Brass bells wake the stalls.",
+      "change": "Select a striped stall to hear the captioned bell."
+    },
+    "Harmony": {
+      "motif": "Silence",
+      "scene": "29",
+      "line": "“The whole town takes a breath.” Neighbors share a lantern walk.",
+      "change": "Light the public garden lanterns."
+    },
+    "Mystery": {
+      "motif": "Shadow",
+      "scene": "29",
+      "line": "“One more window than yesterday.” A staircase appears in the mirror.",
+      "change": "Trace the hidden landing in the glass."
+    }
+  },
+  "milestones": {
+    "rooted": {
+      "deliveries": 3,
+      "routes": 2,
+      "grants": ["SEC", "SEE", "PRO"]
+    },
+    "blooming": {
+      "deliveries": 5,
+      "routes": 3,
+      "grants": ["MID"]
+    }
+  },
+  "discoveries": {
+    "L01": "repair",
+    "Y01": "seal",
+    "C01": "ORI",
+    "C02": "CLK",
+    "C03": "CAR",
+    "C04": "ROW",
+    "C05": "ELA",
+    "C06": "MER",
+    "C07": "KEE",
+    "C08": "DRE",
+    "R01": "R01",
+    "R02": "R02",
+    "R03": "R03",
+    "R04": "R04",
+    "R05": "R05",
+    "R06": "R06",
+    "R07": "R07",
+    "R08": "R08",
+    "R09": "R09",
+    "R10": "R10",
+    "R11": "R11",
+    "R12": "R12",
+    "V01": "forest",
+    "V02": "sea",
+    "V03": "library"
+  },
+  "scenes": {
+    "01": {
+      "title": "Main menu",
+      "illustration": "01"
+    },
+    "02": {
+      "title": "First morning",
+      "illustration": "02"
+    },
+    "03": {
+      "title": "First recipe",
+      "illustration": "03"
+    },
+    "04": {
+      "title": "Workshop",
+      "illustration": "04"
+    },
+    "05": {
+      "title": "Station menu",
+      "illustration": "05"
+    },
+    "06": {
+      "title": "Correspondence",
+      "illustration": "06"
+    },
+    "07": {
+      "title": "Customer dialogue",
+      "illustration": "07"
+    },
+    "08": {
+      "title": "Town map",
+      "illustration": "08"
+    },
+    "09": {
+      "title": "Gathering",
+      "illustration": "09"
+    },
+    "10": {
+      "title": "Dream Vault",
+      "illustration": "10"
+    },
+    "11": {
+      "title": "Stall",
+      "illustration": "11"
+    },
+    "12": {
+      "title": "Grimoire",
+      "illustration": "12"
+    },
+    "13": {
+      "title": "Search",
+      "illustration": "13"
+    },
+    "14": {
+      "title": "Reaction journal",
+      "illustration": "14"
+    },
+    "15": {
+      "title": "Missing stock",
+      "illustration": "15"
+    },
+    "16": {
+      "title": "Ingredient picker",
+      "illustration": "16"
+    },
+    "17": {
+      "title": "Dream Loom",
+      "illustration": "17"
+    },
+    "18": {
+      "title": "Trait comparison",
+      "illustration": "18"
+    },
+    "19": {
+      "title": "Low stability",
+      "illustration": "19"
+    },
+    "20": {
+      "title": "Dream preview",
+      "illustration": "20"
+    },
+    "21": {
+      "title": "Craft confirmation",
+      "illustration": "21"
+    },
+    "22": {
+      "title": "Night delivery",
+      "illustration": "22"
+    },
+    "23": {
+      "title": "Night ledger",
+      "illustration": "23"
+    },
+    "24": {
+      "title": "Deadline warning",
+      "illustration": "24"
+    },
+    "25": {
+      "title": "Barter",
+      "illustration": "25"
+    },
+    "26": {
+      "title": "Shared dream",
+      "illustration": "26"
+    },
+    "27": {
+      "title": "Midnight gathering",
+      "illustration": "27"
+    },
+    "28": {
+      "title": "Destiny forecast",
+      "illustration": "28"
+    },
+    "29": {
+      "title": "Morning after Midnight",
+      "illustration": "29"
+    },
+    "30": {
+      "title": "Book of Years",
+      "illustration": "30"
+    },
+    "31": {
+      "title": "Pause",
+      "illustration": "31"
+    },
+    "32": {
+      "title": "Field guide",
+      "illustration": "32"
+    },
+    "33": {
+      "title": "Settings",
+      "illustration": "33"
+    },
+    "34": {
+      "title": "Controls",
+      "illustration": "34"
+    },
+    "35": {
+      "title": "New game confirmation",
+      "illustration": "35"
+    },
+    "36": {
+      "title": "Opening",
+      "illustration": "36"
+    },
+    "37": {
+      "title": "Save recovery",
+      "illustration": "37"
+    },
+    "38": {
+      "title": "Pana layouts",
+      "illustration": "38"
+    }
+  }
+}

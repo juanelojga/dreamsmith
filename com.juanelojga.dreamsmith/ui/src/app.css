@@ -1,4 +1,104 @@
 #app {
-  display: flex;
+  display: grid;
   min-height: 100dvh;
+}
+
+.workshop {
+  align-self: center;
+  margin-inline: auto;
+  padding: clamp(var(--pana-space-4), 4vw, 48px) var(--pana-space-4)
+    max(112px, env(safe-area-inset-bottom));
+  width: min(100%, 1040px);
+  min-width: 0;
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+
+.panes {
+  display: grid;
+  align-items: start;
+  gap: var(--pana-space-7);
+  margin-top: var(--pana-space-4);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container (min-width: 720px) {
+  .panes:not(.opening) {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 6cqw;
+  }
+}
+
+.title-page {
+  width: min(100%, 540px);
+  margin-inline: auto;
+  text-align: center;
+}
+
+.workshop.still {
+  --pana-motion-duration-fast: 0ms;
+}
+
+:root[data-theme='dark'] .window {
+  --sky-top: #0b0e2d;
+  --sky-middle: #363567;
+  --sky-horizon: #a07391;
+}
+
+.window {
+  --sky-top: #171942;
+  --sky-middle: #575098;
+  --sky-horizon: #eda889;
+  display: block;
+  width: 100%;
+  border-radius: var(--pana-radius-container);
+}
+
+.history,
+.opening-status,
+.saved {
+  display: grid;
+  justify-items: center;
+  margin-top: var(--pana-space-4);
+  gap: var(--pana-space-2);
+}
+
+.history {
+  color: var(--pana-color-text-secondary);
+  font-size: var(--pana-font-size-secondary);
+}
+
+section {
+  width: min(100%, 540px);
+  margin-inline: auto;
+}
+
+h2,
+.saved h1 {
+  font-family: var(--pana-font-family-serif);
+  font-weight: var(--pana-font-weight-regular);
+  font-size: var(--pana-font-size-title);
+  margin: 0 0 var(--pana-space-2);
+}
+h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--pana-space-2);
+  font-size: var(--pana-font-size-body);
+  margin: 0 0 var(--pana-space-1);
+}
+article,
+.tree {
+  text-align: left;
+  margin-block: var(--pana-space-3);
+  border-radius: var(--pana-radius-element);
+  background: var(--pana-color-background-muted);
+  padding: var(--pana-space-4);
+}
+.tree p {
+  font-size: var(--pana-font-size-secondary);
+}
+p {
+  margin: 0;
 }

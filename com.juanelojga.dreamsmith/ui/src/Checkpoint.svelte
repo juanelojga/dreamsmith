@@ -2,10 +2,16 @@
   import { starterStock } from './lib/starters';
   import type { Draft, WorkshopReply } from './lib/api';
   import type { Workshop } from './lib/workshop.svelte';
+  import Seal from './Seal.svelte';
   import FirstMorning from './FirstMorning.svelte';
   import { ingredients, visitors, scenes, routes } from '../../backend/catalog-1.json';
 
-  let { draft, save, room }: { draft: Draft | null; save: WorkshopReply; room: Workshop } =
+  let {
+    draft,
+    save,
+    room,
+    mail,
+  }: { mail: (order: string) => void; draft: Draft | null; save: WorkshopReply; room: Workshop } =
     $props();
   let letters = $derived(save.letters);
   const jars: Record<string, { name: string }> = ingredients;
@@ -84,11 +90,29 @@
     <p>{letter.fee} G base · Due day {letter.dueDay}{letter.late ? ' · Late' : ''}</p>
     {#if letter.clue}<p>“{letter.clue}”</p>{/if}
     {#if letter.reply}<p>{letter.reply}</p>{/if}
+    <div class="seal">
+      {#if save.settings.scale < 150}<Seal visitor={letter.visitor} />{/if}
+      <button
+        id={'open-' + letter.id}
+        type="button"
+        class="pana-button pana-button--primary"
+        onclick={() => mail(letter.id)}
+      >
+        Open {names[letter.visitor]?.name}’s seal
+      </button>
+    </div>
   </article>
 {/each}
 {#if draft?.scene !== '02'}<p>Saved progress is read-only in this version.</p>{/if}
 
 <style>
+  .seal {
+    display: flex;
+    align-items: center;
+    gap: var(--pana-space-2);
+    flex-wrap: wrap;
+    margin-top: var(--pana-space-3);
+  }
   .jars {
     list-style: none;
     padding: 0;

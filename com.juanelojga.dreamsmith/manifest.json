@@ -36,6 +36,11 @@
       "handler": "scripts/run.sh",
       "returns": "object"
     },
-    "book": { "params": { "entry": "string" }, "handler": "scripts/run.sh", "returns": "object" }
+    "book": { "params": { "entry": "string" }, "handler": "scripts/run.sh", "returns": "object" },
+    "commission": {
+      "params": { "order": "string" },
+      "handler": "scripts/run.sh",
+      "returns": "object"
+    }
   }
 }

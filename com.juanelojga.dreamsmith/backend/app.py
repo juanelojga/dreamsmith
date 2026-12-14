@@ -167,7 +167,9 @@ PAIR_SIZE = 2
 MAX_VOLUME = 100
 SHORTCUTS = 4
 LOOM_SOCKETS = 5
-TRAITS = set("SWNAIMT")
+COUNTER_PLACES = 3
+TRAIT_ORDER = "SWNAIMT"
+TRAITS = set(TRAIT_ORDER)
 DOMAINS = ["Discovery", "Abundance", "Imagination", "Prosperity", "Harmony", "Mystery"]
 
 
@@ -596,6 +598,11 @@ def read_book_day(day: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any
     return {**{k: day[k] for k in amounts}, "lines": lines}
 
 
+def validate_recipe(sequence: str, catalog: dict[str, Any]) -> None:
+    slots = sequence.split(",")
+    require(len(slots) == LOOM_SOCKETS and set(slots) <= catalog["ingredients"].keys())
+
+
 def read_page(row: sqlite3.Row) -> dict[str, Any]:
     """Version 1 is a public record. Never merge arbitrary snapshot or story fields."""
     require(row["format_version"] == 1)
@@ -618,9 +625,8 @@ def read_page(row: sqlite3.Row) -> dict[str, Any]:
         require(all(type(dream[k]) is int for k in ("id", "recipe", "day", "match", "payout")))
         validate_vector(dream["traits"])
     for recipe in [*snapshot["recipes"], *([dream] if dream else [])]:
-        slots = recipe["slots"].split(",")
-        require(type(recipe["id"]) is int and len(slots) == LOOM_SOCKETS)
-        require(set(slots) <= catalog["ingredients"].keys())
+        require(type(recipe["id"]) is int)
+        validate_recipe(recipe["slots"], catalog)
     return {
         **{k: row[k] for k in ("id", "run", "cycle", "destiny", "emphasis")},
         **{k: snapshot[k] for k in ("illustration", "details", "discoveries", "closing", "routes")},
@@ -759,6 +765,72 @@ def mend_loom(
         "changes": {"gold": 0, "ap": 0, "stock": [], "discoveries": ["L01"], "trust": 0},
         "letter": letters[0],
     }
+
+
+TRUST_BANDS = ((85, 8), (70, 4), (50, 0), (0, -3))
+
+
+def projection(letter: dict[str, Any], match: int) -> tuple[int, int]:
+    # Keep tenths of a percent until the final half-up rounding.
+    amount = letter["fee"] * (50 + match) * (9 if letter["late"] else 10)
+    change = next(delta for minimum, delta in TRUST_BANDS if match >= minimum)
+    trust = letter["trust"]
+    return (amount + 500) // 1000, min(100, max(0, trust + change)) - trust
+
+
+def read_dream(
+    conn: sqlite3.Connection, run: int, order: str, catalog: dict[str, Any]
+) -> dict[str, Any]:
+    row = conn.execute(
+        """SELECT d.id,d.commission AS "order",d.recipe,r.slots,d.day,d.traits,d.match
+           FROM dreams d JOIN recipes r ON (r.run,r.id)=(d.run,d.recipe)
+           WHERE d.run=? AND d.commission=?""",
+        (run, order),
+    ).fetchone()
+    require(row is not None)
+    validate_recipe(row["slots"], catalog)
+    traits = json.loads(row["traits"])
+    validate_vector(traits)
+    return {**dict(row), "traits": traits}
+
+
+@trick.handler("commission")
+def commission() -> Result:
+    order = trick.param("order")
+    with trick.db() as conn:
+        world = conn.execute(
+            """SELECT w.*, p.revision FROM profile p JOIN worlds w ON w.id=p.current_run
+               WHERE p.id=1 AND w.status='active'"""
+        ).fetchone()
+        if world is None:
+            raise Fail("Start or continue a world first.")
+        catalog = load_catalog(world["content_version"])
+        letters = read_letters(conn, world["id"], catalog)
+        letter = next((item for item in letters if item["id"] == order), None)
+        if letter is None:
+            raise Fail("That Commission is unavailable.")
+        visitor = catalog["visitors"][letter["visitor"]]
+        daytime = world["phase"] != "night"
+        dream = (
+            read_dream(conn, world["id"], order, catalog) if letter["dream"] is not None else None
+        )
+        payout = trust_delta = None
+        if letter["status"] == "crafted" and dream:
+            payout, trust_delta = projection(letter, dream["match"])
+        taken = sum(item["status"] in ("accepted", "crafted") for item in letters)
+        return {
+            "revision": world["revision"],
+            "letter": letter,
+            "target": visitor["target"],
+            "weights": [2 if trait in visitor["critical"] else 1 for trait in TRAIT_ORDER],
+            "required": visitor["required"],
+            "forbidden": visitor["forbidden"],
+            "canAsk": daytime and letter["status"] in ("available", "accepted"),
+            "canAccept": daytime and letter["status"] == "available" and taken < COUNTER_PLACES,
+            "dream": dream,
+            "projectedPayout": payout,
+            "trustDelta": trust_delta,
+        }
 
 
 # pana:handlers (npm run trick:add inserts new handlers above this line)

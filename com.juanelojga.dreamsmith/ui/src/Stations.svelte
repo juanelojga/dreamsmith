@@ -5,7 +5,7 @@
 
   import { milestones } from '../../backend/catalog-1.json';
 
-  let { save }: { save: WorkshopReply } = $props();
+  let { save, openLetters }: { openLetters: () => void; save: WorkshopReply } = $props();
   let repaired = $derived(save.summary?.repaired);
   let stations = $derived([
     ['wrench-01', 'Loom', repaired ? 'Shuttle mended' : 'The shuttle needs mending'],
@@ -54,14 +54,7 @@
   </h2>
   <ul class="pana-list pana-list--wrap pana-list--divided" role="list">
     {#each stations as [icon, title, detail] (title)}
-      {@const index = destinations.indexOf(title)}
-      {@const key = save.settings.keys[index]}
-      <li
-        class="pana-list__item pana-list__item--emphasized"
-        id={key ? 'station-' + index : undefined}
-        tabindex="-1"
-        aria-keyshortcuts={key}
-      >
+      {#snippet stationLabel()}
         {#if save.settings.scale < 200}<span class="pana-list__start" aria-hidden="true">
             <Icon name={icon} />
           </span>{/if}
@@ -69,12 +62,36 @@
           <span class="pana-list__title">{title}</span>
           <span class="pana-list__description">{detail}</span>
         </span>
-        {#if key}
-          <span class="key-label" class:optional={!save.settings.labels}>
-            <span class="pana-badge">{key}</span>
-          </span>
-        {/if}
-      </li>
+      {/snippet}
+      {@const index = destinations.indexOf(title)}
+      {@const key = save.settings.keys[index]}
+      {#if title === 'Correspondence' && repaired}
+        <li>
+          <button
+            type="button"
+            class="pana-list__item pana-list__item--emphasized"
+            id="letters"
+            onclick={openLetters}
+          >
+            {@render stationLabel()}
+            <span class="pana-list__end" aria-hidden="true"><Icon name="arrow-right-01" /></span>
+          </button>
+        </li>
+      {:else}
+        <li
+          class="pana-list__item pana-list__item--emphasized"
+          id={key ? 'station-' + index : undefined}
+          tabindex="-1"
+          aria-keyshortcuts={key}
+        >
+          {@render stationLabel()}
+          {#if key}
+            <span class="key-label" class:optional={!save.settings.labels}>
+              <span class="pana-badge">{key}</span>
+            </span>
+          {/if}
+        </li>
+      {/if}
     {/each}
   </ul>
   <div class="tree">

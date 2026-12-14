@@ -18,6 +18,7 @@ from saves import (
     MEND,
     MENDED,
     OPENING,
+    ORION,
     PREFERENCES,
     QUIET,
     RESUME,
@@ -339,6 +340,27 @@ class Handlers(unittest.TestCase):
             {"ok": True, "revision": 2, "found": True, "event": "repair_loom", "result": MENDED},
         )
         self.assertEqual(self.run_handler("EVENT", "repair_loom", **MEND), MENDED)
+
+    def test_commission_replies(self) -> None:
+        self.assertEqual(
+            self.run_handler("QUERY", "commission"), {"ok": False, "error": "Missing order."}
+        )
+        self.assertEqual(
+            self.run_handler("QUERY", "commission", order="1ORI"),
+            {"ok": False, "error": "Start or continue a world first."},
+        )
+        self.run_handler("EVENT", "new_game", **START)
+        self.run_handler("EVENT", "repair_loom", **MEND)
+        before = self.run_handler("QUERY", "workshop")
+        for order in ("", "1ori", " 1ORI", "2ROW"):
+            self.assertEqual(
+                self.run_handler("QUERY", "commission", order=order),
+                {"ok": False, "error": "That Commission is unavailable."},
+            )
+        for _ in range(2):
+            self.assertEqual(self.run_handler("QUERY", "commission", order="1ORI"), ORION)
+        self.assertEqual(self.run_handler("QUERY", "workshop"), before)
+        self.assertEqual(self.run_handler("QUERY", "overview"), {"ok": True, "count": 0})
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 

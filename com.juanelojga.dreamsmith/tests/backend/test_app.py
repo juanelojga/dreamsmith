@@ -7,6 +7,7 @@ import unittest
 from contextlib import redirect_stderr
 from io import StringIO
 from pathlib import Path
+from typing import Any
 
 from app import trick
 from pana_trick import Trick
@@ -16,6 +17,7 @@ from saves import (
     MEND,
     MENDED,
     OPENING,
+    ORION,
     PREFERENCES,
     QUIET,
     RESUME,
@@ -562,3 +564,252 @@ class ReceiptTest(unittest.TestCase):
                             reply,
                             {"ok": False, "error": "Only the Workshop owner can use this feature."},
                         )
+
+
+class CommissionTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.data = Path(tmp.name)
+        trick.call("new_game", app_support=self.data, payload=START)
+        trick.call("repair_loom", app_support=self.data, payload=MEND)
+
+    def inspect(self, order: str) -> dict[str, Any]:
+        return trick.call("commission", app_support=self.data, params={"order": order})
+
+    def seed(self, script: str) -> None:
+        with sqlite3.connect(self.data / "data.db") as conn:
+            conn.executescript(script)
+        conn.close()
+
+    def test_every_visitor_and_a_readable_fourth_offer(self) -> None:
+        self.assertEqual(self.inspect("1ORI"), ORION)
+        self.seed("""
+            UPDATE worlds SET day=2,phase='afternoon';
+            UPDATE commissions SET status='accepted',late=1;
+            INSERT INTO commissions(run,id,visitor,due_day,status,late)
+              SELECT run,'2'||visitor,visitor,2,
+                 CASE WHEN visitor IN ('CLK','CAR') THEN 'accepted' ELSE 'available' END,0
+              FROM visitors WHERE visitor!='ORI';
+        """)
+        before = trick.call("workshop", app_support=self.data)
+        for visitor, request, tier, fee, target, weights, required, forbidden in [
+            (
+                "CLK",
+                "A day without clocks",
+                "R",
+                70,
+                [70, 55, 55, 25, 45, 30, 70],
+                [2, 1, 2, 1, 1, 1, 1],
+                "Silence",
+                "Time",
+            ),
+            (
+                "CAR",
+                "Land beyond the map",
+                "P",
+                100,
+                [35, 65, 30, 85, 75, 60, 45],
+                [1, 1, 1, 2, 2, 1, 1],
+                "Road",
+                None,
+            ),
+            (
+                "ROW",
+                "A familiar sea and a new island",
+                "P",
+                100,
+                [60, 80, 50, 80, 65, 30, 50],
+                [1, 1, 2, 2, 1, 1, 1],
+                "Sea",
+                None,
+            ),
+            (
+                "ELA",
+                "A color never painted",
+                "P",
+                100,
+                [30, 90, 25, 45, 95, 55, 40],
+                [1, 2, 1, 1, 2, 1, 1],
+                "Bloom",
+                None,
+            ),
+            (
+                "MER",
+                "A face that cannot exist",
+                "X",
+                100,
+                [20, 75, 20, 55, 90, 90, 10],
+                [1, 1, 1, 1, 2, 2, 1],
+                "Shadow",
+                "Sun",
+            ),
+            (
+                "KEE",
+                "A vanished market",
+                "L",
+                150,
+                [55, 70, 95, 30, 65, 45, 65],
+                [1, 2, 2, 1, 1, 1, 1],
+                "Time",
+                None,
+            ),
+            (
+                "DRE",
+                "A seed's first dream",
+                "P",
+                100,
+                [80, 70, 40, 25, 65, 20, 75],
+                [2, 1, 1, 1, 2, 1, 1],
+                "Seed",
+                "Shadow",
+            ),
+        ]:
+            with self.subTest(visitor=visitor):
+                order = "2" + visitor
+                status = "accepted" if visitor in ("CLK", "CAR") else "available"
+                letter = {
+                    **ORION["letter"],
+                    "id": order,
+                    "visitor": visitor,
+                    "request": request,
+                    "tier": tier,
+                    "fee": fee,
+                    "dueDay": 2,
+                    "status": status,
+                }
+                self.assertEqual(
+                    self.inspect(order),
+                    {
+                        **ORION,
+                        "letter": letter,
+                        "target": target,
+                        "weights": weights,
+                        "required": required,
+                        "forbidden": forbidden,
+                        "canAccept": False,
+                    },
+                )
+        self.assertEqual(trick.call("workshop", app_support=self.data), before)
+        self.seed(
+            "UPDATE commissions SET status='delivered' WHERE id='1ORI'; "
+            "UPDATE worlds SET phase='night'"
+        )
+        for key in ("canAccept", "canAsk"):
+            self.assertFalse(self.inspect("2ROW")[key])
+        self.seed("UPDATE worlds SET phase='morning',day=3")
+        self.assertTrue(self.inspect("2ROW")["canAccept"])
+
+    def test_crafted_lesson_then_delivery_hides_queued_reply_until_dawn(self) -> None:
+        self.seed("""
+            UPDATE visitors SET clue_known=1 WHERE visitor='ORI';
+            UPDATE commissions SET status='crafted',
+              reply='“I counted a new star.” Light the telescope.';
+            INSERT INTO recipes VALUES (1,1,'MEL,MOO,LAU,OCE,PEA',0);
+            INSERT INTO dreams VALUES (7,1,'1ORI',1,'[99,45,52,35,27,10,100]',92,1);
+        """)
+        expected = {
+            **ORION,
+            "letter": WEAVE["letter"],
+            "canAccept": False,
+            "canAsk": False,
+            "dream": WEAVE["dream"],
+            "projectedPayout": 99,
+            "trustDelta": 8,
+        }
+        for _ in range(2):
+            self.assertEqual(self.inspect("1ORI"), expected)
+        self.seed("""
+            UPDATE visitors SET trust=8 WHERE visitor='ORI';
+            UPDATE commissions SET status='delivered',payout=99,delivered_day=1;
+        """)
+        delivered = {**WEAVE["letter"], "status": "delivered", "payout": 99, "trust": 8}
+        self.assertEqual(
+            self.inspect("1ORI"),
+            {**expected, "letter": delivered, "projectedPayout": None, "trustDelta": None},
+        )
+        self.seed("UPDATE worlds SET day=2; UPDATE commissions SET status='resolved';")
+        self.assertEqual(
+            self.inspect("1ORI")["letter"]["reply"], "“I counted a new star.” Light the telescope."
+        )
+
+    def test_late_factor_applied_once_and_trust_clamped(self) -> None:
+        self.seed("""
+            UPDATE worlds SET day=4,phase='night';
+            INSERT INTO commissions VALUES (1,'2ROW','ROW',2,'crafted',1,NULL,NULL,NULL);
+            INSERT INTO recipes VALUES (2,1,'MOO,OCE,ORC,MEL,STA',0);
+            INSERT INTO dreams VALUES (8,1,'2ROW',2,'[55,100,40,67,79,40,38]',88,2);
+        """)
+        for match, trust, payout, delta in [
+            (88, 0, 124, 8),
+            (85, 99, 122, 1),
+            (84, 91, 121, 4),
+            (70, 99, 108, 1),
+            (69, 55, 107, 0),
+            (50, 10, 90, 0),
+            (49, 9, 89, -3),
+            (10, 1, 54, -1),
+            (0, 0, 45, 0),
+        ]:
+            with self.subTest(match=match), sqlite3.connect(self.data / "data.db") as conn:
+                conn.execute("UPDATE dreams SET match=? WHERE id=8", (match,))
+                conn.execute("UPDATE visitors SET trust=? WHERE visitor='ROW'", (trust,))
+            conn.close()
+            reply = self.inspect("2ROW")
+            self.assertEqual((reply["projectedPayout"], reply["trustDelta"]), (payout, delta))
+
+    def test_reused_seal_never_reads_a_retired_workshop(self) -> None:
+        self.seed("""
+            UPDATE worlds SET day=2;
+            UPDATE visitors SET trust=60, clue_known=1;
+            UPDATE commissions SET status='resolved',reply='Old reply';
+            INSERT INTO commissions VALUES (1,'2ROW','ROW',2,'available',0,NULL,NULL,NULL);
+            INSERT INTO recipes VALUES (1,1,'MEL,MOO,LAU,OCE,PEA',0);
+            INSERT INTO dreams VALUES (7,1,'1ORI',1,'[99,45,52,35,27,10,100]',92,1);
+        """)
+        trick.call(
+            "new_game",
+            app_support=self.data,
+            payload={"request_id": "replace", "revision": 2, "replace": True},
+        )
+        missing = {"ok": False, "error": "That Commission is unavailable."}
+        self.assertEqual(self.inspect("1ORI"), missing)
+        trick.call(
+            "repair_loom", app_support=self.data, payload={"request_id": "again", "revision": 3}
+        )
+        self.assertEqual(self.inspect("2ROW"), missing)
+        self.assertEqual(self.inspect("1ORI"), {**ORION, "revision": 4})
+        self.seed("UPDATE worlds SET status='replaced'")
+        self.assertEqual(
+            self.inspect("1ORI"), {"ok": False, "error": "Start or continue a world first."}
+        )
+
+    def test_invalid_weave_is_retryable_without_disclosing_invalid_slots(self) -> None:
+        self.seed("""
+            UPDATE commissions SET status='crafted';
+            INSERT INTO recipes VALUES (1,1,'MEL,MOO,LAU,UNKNOWN,PEA',0);
+            INSERT INTO dreams VALUES (7,1,'1ORI',1,'[99,45,52,35,27,10,100]',92,1);
+        """)
+        for _ in range(2):
+            self.assertEqual(
+                self.inspect("1ORI"), {"ok": False, "error": "Something went wrong. Try again."}
+            )
+
+    def test_closed_offers_and_mixed_counter(self) -> None:
+        self.seed("""
+            UPDATE worlds SET day=2;
+            UPDATE commissions SET status='crafted',late=1;
+            INSERT INTO recipes VALUES (1,1,'MEL,MOO,LAU,OCE,PEA',0);
+            INSERT INTO dreams VALUES (7,1,'1ORI',1,'[99,45,52,35,27,10,100]',92,1);
+            INSERT INTO commissions(run,id,visitor,due_day,status,late) VALUES
+              (1,'2CLK','CLK',2,'declined',0),(1,'2CAR','CAR',2,'expired',0),
+              (1,'2DRE','DRE',2,'accepted',0),(1,'2ELA','ELA',2,'accepted',0),
+              (1,'2ROW','ROW',2,'available',0);
+        """)
+        for order in ("2CLK", "2CAR"):
+            self.assertEqual(
+                self.inspect(order), {"ok": False, "error": "That Commission is unavailable."}
+            )
+        self.assertFalse(self.inspect("2ROW")["canAccept"])
+        self.assertTrue(self.inspect("2ROW")["canAsk"])
+        self.assertEqual(self.inspect("1ORI")["projectedPayout"], 89)

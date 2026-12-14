@@ -3,11 +3,15 @@
 //
 // In the browser console:
 //   localStorage.mockMode = 'empty' | 'error' | 'slow' | 'unreadable' | ''   then reload
+import { validDream } from './dream';
+import { freePlaces } from '../lib/counter';
 import { visitors, fees } from '../../../backend/catalog-1.json';
 import { starterStock } from '../lib/starters';
 import { heading, publicPage, readable } from './book';
 import type {
   BookPage,
+  CommissionReply,
+  Dream,
   EventResult,
   NewGame,
   NewGameReply,
@@ -23,6 +27,7 @@ interface Db {
   count: number;
   workshop?: WorkshopReply;
   book?: BookPage[];
+  dreams?: (Dream & { run: number })[];
   receipts?: Record<
     string,
     {
@@ -36,9 +41,14 @@ interface Db {
 const KEY = 'mock-com.juanelojga.dreamsmith';
 const seed = (): Db => ({ count: 0 });
 
-const workshop = (db: Db): WorkshopReply =>
-  db.workshop ??
-  ({
+function workshop(db: Db): WorkshopReply {
+  if (db.workshop) {
+    const letters = db.workshop.letters
+      .filter((l) => l.status !== 'declined' && l.status !== 'expired')
+      .map((letter) => (letter.status === 'resolved' ? letter : { ...letter, reply: null }));
+    return { ...db.workshop, letters };
+  }
+  return {
     ok: true,
     revision: 0,
     summary: null,
@@ -57,7 +67,8 @@ const workshop = (db: Db): WorkshopReply =>
     townSequence: 0,
     bookCount: 0,
     nextStep: 'Start a new Workshop.',
-  } satisfies WorkshopReply);
+  };
+}
 
 const common = {
   request_id: 'text',
@@ -291,6 +302,52 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         // Incomplete records have the same retryable result as unsupported data.
       }
       return { ok: false, error: 'Something went wrong. Try again.' };
+    },
+    commission: (db, { order }) => {
+      if (order === undefined) return reject('Missing order.');
+      const { summary, letters, revision } = workshop(db);
+      if (summary?.status !== 'active') return reject('Start or continue a world first.');
+      const letter = letters.find((l) => l.id === order);
+      if (!letter) return reject('That Commission is unavailable.');
+      const saved = db.dreams?.find(
+        (d) => d.run === summary.run && d.order === order && d.id === letter.dream,
+      );
+      const dream = saved
+        ? {
+            id: saved.id,
+            order: saved.order,
+            recipe: saved.recipe,
+            day: saved.day,
+            slots: saved.slots,
+            traits: saved.traits,
+            match: saved.match,
+          }
+        : null;
+      if (letter.dream !== null && (!dream || !validDream(dream)))
+        return reject('Something went wrong. Try again.');
+      const match = letter.status === 'crafted' && dream ? dream.match : null;
+      const change =
+        match === null ? null : match >= 85 ? 8 : match >= 70 ? 4 : match >= 50 ? 0 : -3;
+      const visitor = visitors[letter.visitor as keyof typeof visitors];
+      const daytime = summary.phase !== 'night';
+      return {
+        ok: true,
+        revision,
+        letter,
+        target: visitor.target,
+        weights: Array.from('SWNAIMT', (trait) => (visitor.critical.includes(trait) ? 2 : 1)),
+        required: visitor.required,
+        forbidden: visitor.forbidden,
+        canAsk: daytime && (letter.status === 'available' || letter.status === 'accepted'),
+        canAccept: daytime && letter.status === 'available' && freePlaces(letters) > 0,
+        dream,
+        projectedPayout:
+          match === null
+            ? null
+            : Math.round((letter.fee * (50 + match) * (letter.late ? 9 : 10)) / 1000),
+        trustDelta:
+          change === null ? null : Math.min(100, Math.max(0, letter.trust + change)) - letter.trust,
+      } satisfies CommissionReply;
     },
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },

@@ -255,3 +255,25 @@ it('freezes repeat repairs and restores a lost confirmation from the original re
   await room.repairLoom(reviewed);
   expect(attempts).toHaveBeenCalledExactlyOnceWith({ request_id: expect.any(String), revision: 1 });
 });
+
+it('drops a pending Commission when another Workshop reuses the same seal', async () => {
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  const store = new Workshop(api);
+  const key = 'mock-' + api.trickId;
+  localStorage.setItem(key, JSON.stringify({ count: 1, workshop: saved }));
+  await store.refresh();
+  const read = store.inspect('1ORI');
+  localStorage.setItem(
+    key,
+    JSON.stringify({
+      count: 1,
+      workshop: { ...saved, revision: 20, summary: { ...saved.summary, run: 3 } },
+    }),
+  );
+  await read;
+  expect(store.terms).toBeNull();
+  await store.refresh();
+  expect(store.order).toBeNull();
+  expect(store.terms).toBeNull();
+  expect(store.letterError).toBe('');
+});

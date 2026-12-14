@@ -10,7 +10,9 @@ Use these terms when discussing [Dreamsmith](docs/dreamsmith.md) and its Pana in
 
 **Loom** is the workshop tool for combining ingredients into a dream.
 
-**Commission** is a customer's request for a dream.
+**Commission** is a visitor's request for a dream. The visitor's letter records its terms and progress.
+
+**Counter place** is one of three spaces a **Commission** occupies from acceptance until delivery.
 
 **Receipt** is the record of a successful **Event**. It confirms the original outcome even after the **Workshop** changes.
 

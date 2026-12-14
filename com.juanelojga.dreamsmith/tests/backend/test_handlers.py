@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from saves import BOOK, OPENING, RESUME, saved_book, saved_workshop
+from saves import BOOK, OPENING, RESUME, WEAVE, saved_book, saved_receipt, saved_workshop
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN = ROOT / "scripts" / "run.sh"
@@ -117,6 +117,44 @@ class Handlers(unittest.TestCase):
                 )
         path.write_text(published)
         self.assertEqual(self.run_handler("QUERY", "workshop"), RESUME)
+
+    def test_receipt_replies(self) -> None:
+        self.assertEqual(
+            self.run_handler("QUERY", "receipt", request_id="before-play"),
+            {"ok": True, "revision": 0, "found": False, "event": None, "result": None},
+        )
+        self.assertEqual(
+            self.run_handler("QUERY", "receipt"),
+            {"ok": False, "error": "Missing request_id."},
+        )
+        self.assertEqual(
+            self.run_handler("QUERY", "receipt", request_id="  "),
+            {"ok": False, "error": "A request ID is required."},
+        )
+        self.assertEqual(self.run_handler("QUERY", "workshop"), OPENING)
+
+    def test_receipts_after_later_writes(self) -> None:
+        saved_workshop(self.data)
+        saved_receipt(self.data, "weave", WEAVE)
+        ack = {"ok": True, "request_id": "private", "revision": 17, "applied": True}
+        saved_receipt(self.data, "story_choice", ack)
+        self.env["TRICK_CALLER_ROLE"] = "guest"
+        self.assertEqual(
+            self.run_handler("QUERY", "receipt", request_id="private"),
+            {"ok": False, "error": "Only the Workshop owner can use this feature."},
+        )
+        self.assertEqual(
+            self.run_handler("QUERY", "receipt", request_id="Weave-7"),
+            {"ok": True, "revision": 19, "found": True, "event": "weave", "result": WEAVE},
+        )
+        self.env["TRICK_CALLER_ROLE"] = "owner"
+        for _ in range(2):
+            self.assertEqual(
+                self.run_handler("QUERY", "receipt", request_id="private"),
+                {"ok": True, "revision": 19, "found": True, "event": "story_choice", "result": ack},
+            )
+            self.assertEqual(self.run_handler("QUERY", "workshop"), RESUME)
+            self.assertEqual(self.run_handler("QUERY", "overview"), {"ok": True, "count": 1})
 
     def test_book_field_errors_and_unknown_entries(self) -> None:
         missing = "That celebration is not in the Book of Years."

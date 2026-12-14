@@ -7,12 +7,14 @@
   import { Workshop } from './lib/workshop.svelte';
   import Stations from './Stations.svelte';
   import Somnara from './Somnara.svelte';
+  import Recovery from './Recovery.svelte';
   import Checkpoint from './Checkpoint.svelte';
 
   let { api }: { api: Api } = $props();
   // The SDK belongs to this page for its lifetime.
   // svelte-ignore state_referenced_locally
   const room = new Workshop(api);
+  export const submit = room.submit.bind(room);
 
   let save = $derived(room.view?.workshop);
   let summary = $derived(save?.summary);
@@ -95,6 +97,7 @@
   class:still={save?.settings.reduced}
   style:zoom={(save?.settings.scale ?? 100) / 100}
 >
+  <Recovery {room} />
   {#if room.error}
     <ReadError
       title={errorTitle}

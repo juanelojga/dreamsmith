@@ -35,6 +35,17 @@ def saved_workshop(data: Path, version: str = "1") -> None:
     conn.close()
 
 
+WEAVE = json.loads((Path(__file__).parents[1] / "weave.json").read_text())
+
+
+def saved_receipt(data: Path, event: str, result: dict[str, object]) -> None:
+    with sqlite3.connect(data / "data.db") as conn:
+        conn.execute(
+            "INSERT INTO receipts VALUES (?,?,NULL,?,?)",
+            (result["request_id"], event, json.dumps(result), result["revision"]),
+        )
+
+
 BOOK = json.loads((Path(__file__).parents[1] / "book.json").read_text())
 
 

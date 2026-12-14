@@ -118,6 +118,18 @@ export interface BookReply extends Result {
   entry: BookPage | null;
 }
 
+export interface EventResult extends Result {
+  request_id: string;
+  revision: number;
+  dream?: { id: number; slots: string; match: number };
+  changes?: { gold: number; ap: number };
+}
+
+export type ReceiptReply = Result & { revision: number } & (
+    | { found: false; event: null; result: null }
+    | { found: true; event: string; result: EventResult }
+  );
+
 // pana:types (npm run trick:add inserts reply types above this line)
 
 export class HandlerError extends Error {}
@@ -135,6 +147,7 @@ export function createApi(trick: TrickSdk) {
     overview: async () => (await call(trick.query<Result & { count: number }>('overview'))).count,
     workshop: () => call(trick.query<WorkshopReply>('workshop')),
     book: (input: { entry: string }) => call(trick.query<BookReply>('book', input)),
+    receipt: (input: { request_id: string }) => call(trick.query<ReceiptReply>('receipt', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

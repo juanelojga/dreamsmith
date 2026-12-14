@@ -14,10 +14,12 @@ from typing import Any
 
 from saves import (
     BOOK,
+    FIRST,
     OPENING,
     PREFERENCES,
     QUIET,
     RESUME,
+    START,
     WEAVE,
     interrupt_receipt,
     saved_book,
@@ -86,6 +88,9 @@ class Handlers(unittest.TestCase):
                 self.assertEqual(
                     self.run_handler("QUERY", "overview"), {"ok": True, "count": count}
                 )
+
+            self.assertEqual(self.run_handler("EVENT", "new_game", **START), FIRST)
+            self.assertEqual(self.run_handler("QUERY", "overview"), {"ok": True, "count": count})
 
     def test_resume_after_reinstall(self) -> None:
         saved_workshop(self.data)
@@ -244,6 +249,52 @@ class Handlers(unittest.TestCase):
                     {"ok": True, "revision": 19, "entry": page, "entries": []},
                 )
             self.assertEqual(self.run_handler("QUERY", "workshop"), {**RESUME, "bookCount": 2})
+
+    def test_new_game_replies(self) -> None:
+        self.assertEqual(
+            self.run_handler("EVENT", "new_game", request_id="x", revision=0),
+            {"ok": False, "error": "Missing replace."},
+        )
+        self.assertEqual(self.run_handler("EVENT", "new_game", **START), FIRST)
+        for update, error in (
+            ({"request_id": ""}, "A request ID is required."),
+            ({"replace": "true"}, "replace must be true or false."),
+            ({"replace": True}, "This request was already used for a different action."),
+            (
+                {"request_id": "stale", "replace": True},
+                "The Workshop changed. Review it and try again.",
+            ),
+            (
+                {"request_id": "unsafe", "revision": 1},
+                "Confirm before replacing your current world.",
+            ),
+        ):
+            self.assertEqual(
+                self.run_handler("EVENT", "new_game", **{**START, **update}),
+                {"ok": False, "error": error},
+            )
+        request = {"request_id": "reset", "revision": 1, "replace": True}
+        with interrupt_receipt(self.data):
+            self.assertEqual(
+                self.run_handler("EVENT", "new_game", **request),
+                {"ok": False, "error": "Something went wrong. Try again."},
+            )
+        self.assertEqual(self.run_handler("QUERY", "workshop")["summary"], FIRST["summary"])
+        self.run_handler("EVENT", "new_game", **request)  # Reply lost after commit.
+        expected = {
+            **FIRST,
+            "request_id": "reset",
+            "revision": 2,
+            "run": 2,
+            "summary": {**FIRST["summary"], "run": 2},
+        }
+        self.assertEqual(
+            self.run_handler("QUERY", "receipt", request_id="reset"),
+            {"ok": True, "revision": 2, "found": True, "event": "new_game", "result": expected},
+        )
+        self.assertEqual(self.run_handler("EVENT", "new_game", **request), expected)
+        self.assertEqual(self.run_handler("EVENT", "new_game", **START), FIRST)
+        self.assertEqual(self.run_handler("QUERY", "workshop")["summary"], expected["summary"])
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 

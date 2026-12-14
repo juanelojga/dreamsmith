@@ -7,6 +7,8 @@ import { heading, publicPage, readable } from './book';
 import type {
   BookPage,
   EventResult,
+  NewGame,
+  NewGameReply,
   Preferences,
   PreferencesReply,
   WorkshopReply,
@@ -21,7 +23,7 @@ interface Db {
     string,
     {
       event: string;
-      input?: Preferences;
+      input?: Preferences | NewGame;
       result: EventResult & Record<string, unknown>;
     }
   >;
@@ -53,19 +55,30 @@ const workshop = (db: Db): WorkshopReply =>
     nextStep: 'Start a new Workshop.',
   } satisfies WorkshopReply);
 
-const fields = {
+const common = {
   request_id: 'text',
   revision: 'a whole number',
-  music: 'a whole number',
-  effects: 'a whole number',
-  scale: 'a whole number',
-  labels: 'true or false',
-  reduced: 'true or false',
-  keys: 'text',
-} satisfies Record<keyof Preferences, string>;
+};
+const schemas = {
+  new_game: { ...common, replace: 'true or false' } satisfies Record<keyof NewGame, string>,
+  preferences: {
+    ...common,
+    music: 'a whole number',
+    effects: 'a whole number',
+    scale: 'a whole number',
+    labels: 'true or false',
+    reduced: 'true or false',
+    keys: 'text',
+  } satisfies Record<keyof Preferences, string>,
+};
 
-function savePreferences(db: Db, input: Record<string, unknown>) {
-  const reject = (error: string) => ({ ok: false, error });
+const reject = (error: string) => ({ ok: false as const, error });
+
+// eslint-disable-next-line no-control-regex -- Match Python str.strip() for request IDs.
+const blank = /^[\p{White_Space}\u001c-\u001f]*$/u;
+
+function commit(db: Db, event: keyof typeof schemas, input: Record<string, unknown>) {
+  const fields = schemas[event];
   for (const [key, type] of Object.entries(fields)) {
     const value = input[key];
     if (value === undefined) return reject(`Missing ${key}.`);
@@ -76,16 +89,15 @@ function savePreferences(db: Db, input: Record<string, unknown>) {
     )
       return reject(`${key} must be ${type}.`);
   }
-  const { request_id, revision, music, effects, scale, labels, reduced, keys } =
-    input as Preferences;
-  if (!request_id.trim()) return reject('A request ID is required.');
-  const settings = { music, effects, scale, labels, reduced, keys };
-  const payload = { request_id, revision, ...settings };
+  const payload = Object.fromEntries(Object.keys(fields).map((key) => [key, input[key]])) as
+    Preferences | NewGame;
+  const { request_id, revision } = payload;
+  if (blank.test(request_id)) return reject('A request ID is required.');
   const receipt =
     db.receipts && Object.hasOwn(db.receipts, request_id) ? db.receipts[request_id] : undefined;
   if (receipt) {
     if (
-      receipt.event !== 'preferences' ||
+      receipt.event !== event ||
       !receipt.input ||
       Object.entries(receipt.input).some(([key, value]) => input[key] !== value)
     )
@@ -95,6 +107,64 @@ function savePreferences(db: Db, input: Record<string, unknown>) {
   const current = workshop(db);
   if (current.revision !== revision)
     return reject('The Workshop changed. Review it and try again.');
+  const result =
+    'replace' in payload ? startWorkshop(current, payload) : savePreferences(current, payload);
+  if (!result.ok) return result;
+  db.workshop =
+    'run' in result
+      ? {
+          ...current,
+          revision: result.revision,
+          summary: result.summary,
+          draft: result.draft,
+          influence: [0, 0, 0, 0, 0, 0],
+          letters: [],
+          unlocks: [],
+          townSequence: 0,
+          nextStep: 'Mend the Loom.',
+        }
+      : { ...current, revision: result.revision, settings: result.settings };
+  db.receipts = {
+    ...db.receipts,
+    [request_id]: { event, input: payload, result: { ...result } },
+  };
+  return result;
+}
+
+function startWorkshop(current: WorkshopReply, { request_id, replace }: NewGame) {
+  if (current.summary && !replace) return reject('Confirm before replacing your current world.');
+  const run = (current.summary?.run ?? 0) + 1;
+  return {
+    ok: true,
+    request_id,
+    revision: current.revision + 1,
+    run,
+    summary: {
+      run,
+      status: 'active',
+      day: 1,
+      cycle: 1,
+      phase: 'morning',
+      gold: 120,
+      ap: 6,
+      repaired: false,
+    },
+    draft: { scene: '02', selection: '', order: null, slots: '', tree: '' },
+    changes: {
+      gold: 0,
+      ap: 6,
+      stock: ['MOO', 'MEL', 'OCE', 'PEA', 'LAU', 'BUD'].map((item) => ({ item, quantity: 2 })),
+      discoveries: [],
+      trust: 0,
+    },
+  } satisfies NewGameReply;
+}
+
+function savePreferences(
+  current: WorkshopReply,
+  { request_id, music, effects, scale, labels, reduced, keys }: Preferences,
+) {
+  const settings = { music, effects, scale, labels, reduced, keys };
   if (
     music < 0 ||
     music > 100 ||
@@ -105,20 +175,14 @@ function savePreferences(db: Db, input: Record<string, unknown>) {
   )
     return reject('Check the volume, text size and shortcut keys.');
   if (new Set(keys).size !== 4) return reject('Two actions cannot use the same key.');
-  const result: PreferencesReply = {
+  return {
     ok: true,
     request_id,
-    revision: revision + 1,
+    revision: current.revision + 1,
     summary: current.summary,
     changes: { gold: 0, ap: 0, stock: [], discoveries: [], trust: 0 },
     settings,
-  };
-  db.workshop = { ...current, settings, revision: result.revision };
-  db.receipts = {
-    ...db.receipts,
-    [request_id]: { event: 'preferences', input: payload, result: { ...result } },
-  };
-  return result;
+  } satisfies PreferencesReply;
 }
 
 type Role = 'owner' | 'guest';
@@ -137,9 +201,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     workshop: (db) => workshop(db),
     receipt: (db, { request_id }, role) => {
       if (typeof request_id !== 'string') return { ok: false, error: 'Missing request_id.' };
-      // eslint-disable-next-line no-control-regex -- Python str.strip() includes ASCII information separators.
-      if (/^[\p{White_Space}\u001c-\u001f]*$/u.test(request_id))
-        return { ok: false, error: 'A request ID is required.' };
+      if (blank.test(request_id)) return { ok: false, error: 'A request ID is required.' };
       const revision = db.workshop?.revision ?? 0;
       if (!db.receipts || !Object.hasOwn(db.receipts, request_id))
         return { ok: true, revision, found: false, event: null, result: null };
@@ -183,7 +245,8 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },
   event: {
-    preferences: (db, input) => savePreferences(db, input),
+    preferences: (db, input) => commit(db, 'preferences', input),
+    new_game: (db, input) => commit(db, 'new_game', input),
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
 };

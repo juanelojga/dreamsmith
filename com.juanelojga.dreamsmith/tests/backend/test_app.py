@@ -12,10 +12,12 @@ from app import trick
 from pana_trick import Trick
 from saves import (
     BOOK,
+    FIRST,
     OPENING,
     PREFERENCES,
     QUIET,
     RESUME,
+    START,
     WEAVE,
     interrupt_receipt,
     saved_book,
@@ -177,21 +179,108 @@ class WorkshopTest(unittest.TestCase):
             self.assertEqual(trick.call("overview", app_support=data), {"ok": True, "count": 1})
             result = {**QUIET, "revision": 20, "summary": RESUME["summary"]}
             self.assertEqual(trick.call("preferences", app_support=data, payload=request), result)
-            # Simulate a new Workshop pointer until the new_game Event exists.
-            with sqlite3.connect(Path(data) / "data.db") as conn:
-                conn.executescript("""
-                    UPDATE worlds SET status='replaced' WHERE id=2;
-                    INSERT INTO worlds VALUES (3,'1',3,'active',1,1,'morning',120,6,0,0);
-                    INSERT INTO cycles VALUES (3,1,1,0,'[]','[0,0,0,0,0,0]','locked',0);
-                    INSERT INTO town VALUES (3,0,0,0,0,0,'[]','{}','[]','{}');
-                    UPDATE profile SET current_run=3, revision=21;
-                """)
-            conn.close()
+            replacement = {"request_id": "replace", "revision": 20, "replace": True}
+            self.assertEqual(
+                trick.call("new_game", app_support=data, payload=replacement)["run"], 3
+            )
             self.assertEqual(trick.call("preferences", app_support=data, payload=request), result)
             current = trick.call("workshop", app_support=data)
             self.assertEqual(current["summary"]["run"], 3)
             self.assertEqual(current["settings"], QUIET["settings"])
             self.assertEqual(current["revision"], 21)
+
+
+class NewGameTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.data = Path(tmp.name)
+
+    def test_first_morning(self) -> None:
+        self.assertEqual(trick.call("new_game", app_support=self.data, payload=START), FIRST)
+        self.assertEqual(
+            trick.call("workshop", app_support=self.data),
+            {
+                **OPENING,
+                "revision": 1,
+                "summary": FIRST["summary"],
+                "draft": FIRST["draft"],
+                "influence": [0, 0, 0, 0, 0, 0],
+                "nextStep": "Mend the Loom.",
+            },
+        )
+        self.assertEqual(trick.call("overview", app_support=self.data), {"ok": True, "count": 0})
+
+    def test_replay_conflict_and_revision_precede_confirmation(self) -> None:
+        self.assertEqual(trick.call("new_game", app_support=self.data, payload=START), FIRST)
+        current = {**PREFERENCES, "revision": 1}
+        self.assertEqual(
+            trick.call("preferences", app_support=self.data, payload=current)["revision"], 2
+        )
+        self.assertEqual(trick.call("new_game", app_support=self.data, payload=START), FIRST)
+        for update, error in (
+            ({"request_id": " "}, "A request ID is required."),
+            ({"replace": 1}, "replace must be true or false."),
+            ({"revision": True}, "revision must be a whole number."),
+            ({"request_id": "quiet"}, "This request was already used for a different action."),
+            ({"replace": True}, "This request was already used for a different action."),
+            ({"revision": 2}, "This request was already used for a different action."),
+            ({"request_id": "stale"}, "The Workshop changed. Review it and try again."),
+            (
+                {"request_id": "unsafe", "revision": 2},
+                "Confirm before replacing your current world.",
+            ),
+        ):
+            with self.subTest(update=update):
+                self.assertEqual(
+                    trick.call("new_game", app_support=self.data, payload={**START, **update}),
+                    {"ok": False, "error": error},
+                )
+        self.assertEqual(trick.call("workshop", app_support=self.data)["revision"], 2)
+        self.assertFalse(
+            trick.call("receipt", app_support=self.data, params={"request_id": "unsafe"})["found"]
+        )
+
+    def test_replacement_is_atomic_and_drops_the_old_checkpoint(self) -> None:
+        trick.call("workshop", app_support=self.data)
+        saved_book(self.data)
+        request = {"request_id": "restart", "revision": 19, "replace": True}
+        with interrupt_receipt(self.data), redirect_stderr(StringIO()):
+            self.assertEqual(
+                trick.call("new_game", app_support=self.data, payload=request),
+                {"ok": False, "error": "Something went wrong. Try again."},
+            )
+        self.assertEqual(trick.call("workshop", app_support=self.data), {**RESUME, "bookCount": 2})
+        self.assertFalse(
+            trick.call("receipt", app_support=self.data, params={"request_id": "restart"})["found"]
+        )
+        summary = {**FIRST["summary"], "run": 3}
+        expected = {**FIRST, "request_id": "restart", "revision": 20, "summary": summary, "run": 3}
+        for _ in range(2):
+            self.assertEqual(
+                trick.call("new_game", app_support=self.data, payload=request), expected
+            )
+        self.assertEqual(
+            trick.call("workshop", app_support=self.data),
+            {
+                **OPENING,
+                "revision": 20,
+                "summary": summary,
+                "draft": FIRST["draft"],
+                "influence": [0, 0, 0, 0, 0, 0],
+                "settings": RESUME["settings"],
+                "bookCount": 2,
+                "nextStep": "Mend the Loom.",
+            },
+        )
+        self.assertEqual(trick.call("overview", app_support=self.data), {"ok": True, "count": 1})
+        for page in BOOK:
+            self.assertEqual(
+                trick.call("book", app_support=self.data, params={"entry": str(page["id"])})[
+                    "entry"
+                ],
+                page,
+            )
 
 
 class BookTest(unittest.TestCase):

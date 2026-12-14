@@ -47,11 +47,28 @@ export type Settings = {
 
 export type Preferences = Settings & { request_id: string; revision: number };
 
-export interface PreferencesReply extends Result {
+export type NewGame = { request_id: string; revision: number; replace: boolean };
+
+interface WorkshopEvent extends Result {
   request_id: string;
   revision: number;
   summary: Summary | null;
-  changes: { gold: number; ap: number; stock: never[]; discoveries: never[]; trust: number };
+  changes: {
+    gold: number;
+    ap: number;
+    stock: { item: string; quantity: number }[];
+    discoveries: string[];
+    trust: number;
+  };
+}
+
+export interface NewGameReply extends WorkshopEvent {
+  summary: Summary;
+  run: number;
+  draft: Draft;
+}
+
+export interface PreferencesReply extends WorkshopEvent {
   settings: Settings;
 }
 
@@ -133,6 +150,7 @@ export interface BookReply extends Result {
 export interface EventResult extends Result {
   request_id: string;
   revision: number;
+  run?: number;
   settings?: Settings;
   dream?: { id: number; slots: string; match: number };
   changes?: { gold: number; ap: number };
@@ -163,6 +181,7 @@ export function createApi(trick: TrickSdk) {
       call(trick.sendEvent<PreferencesReply>('preferences', input)),
     book: (input: { entry: string }) => call(trick.query<BookReply>('book', input)),
     receipt: (input: { request_id: string }) => call(trick.query<ReceiptReply>('receipt', input)),
+    newGame: (input: NewGame) => call(trick.sendEvent<NewGameReply>('new_game', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

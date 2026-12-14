@@ -18,6 +18,10 @@
         "keys": "string"
       },
       "handler": "scripts/run.sh"
+    },
+    "new_game": {
+      "schema": { "request_id": "string", "revision": "integer", "replace": "boolean" },
+      "handler": "scripts/run.sh"
     }
   },
   "queries": {

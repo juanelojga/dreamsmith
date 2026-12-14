@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -494,6 +495,38 @@ def receipt() -> Result:
     return {"revision": revision, "found": True, "event": event, "result": result}
 
 
+def commit_event(
+    event: str,
+    request_id: str,
+    revision: int,
+    fields: dict[str, Any],
+    apply: Callable[[sqlite3.Connection, int | None, dict[str, Any]], dict[str, object]],
+) -> Result:
+    if not request_id.strip():
+        raise Fail("A request ID is required.")
+    payload = {"request_id": request_id, "revision": revision, **fields}
+    with trick.db() as conn:
+        receipt = conn.execute(
+            "SELECT * FROM receipts WHERE request_id=?", (request_id,)
+        ).fetchone()
+        if receipt:
+            if receipt["event"] != event or json.loads(receipt["input"]) != payload:
+                raise Fail("This request was already used for a different action.")
+            result: dict[str, object] = json.loads(receipt["result"])
+            return result
+        profile = conn.execute("SELECT * FROM profile WHERE id=1").fetchone()
+        if profile["revision"] != revision:
+            raise Fail("The Workshop changed. Review it and try again.")
+        outcome = apply(conn, profile["current_run"], fields)
+        conn.execute("UPDATE profile SET revision=revision+1 WHERE id=1")
+        result = {"ok": True, "request_id": request_id, "revision": revision + 1, **outcome}
+        conn.execute(
+            "INSERT INTO receipts(request_id,event,input,result,revision) VALUES (?,?,?,?,?)",
+            (request_id, event, json.dumps(payload), json.dumps(result), revision + 1),
+        )
+        return result
+
+
 @trick.handler("preferences")
 def preferences() -> Result:
     request_id = trick.payload("request_id")
@@ -506,41 +539,21 @@ def preferences() -> Result:
         "reduced": trick.payload("reduced", bool),
         "keys": trick.payload("keys"),
     }
-    if not request_id.strip():
-        raise Fail("A request ID is required.")
-    payload = {"request_id": request_id, "revision": revision, **settings}
-    with trick.db() as conn:
-        receipt = conn.execute(
-            "SELECT * FROM receipts WHERE request_id=?", (request_id,)
-        ).fetchone()
-        if receipt:
-            if receipt["event"] != "preferences" or json.loads(receipt["input"]) != payload:
-                raise Fail("This request was already used for a different action.")
-            result: dict[str, object] = json.loads(receipt["result"])
-            return result
-        profile = conn.execute("SELECT * FROM profile WHERE id=1").fetchone()
-        if profile["revision"] != revision:
-            raise Fail("The Workshop changed. Review it and try again.")
-        if error := settings_error(settings):
-            raise Fail(error)
-        run = profile["current_run"]
-        summary = resume(conn, run)["summary"] if run is not None else None
-        conn.execute(
-            "UPDATE profile SET settings=?, revision=revision+1 WHERE id=1", (json.dumps(settings),)
-        )
-        result = {
-            "ok": True,
-            "request_id": request_id,
-            "revision": revision + 1,
-            "summary": summary,
-            "changes": {"gold": 0, "ap": 0, "stock": [], "discoveries": [], "trust": 0},
-            "settings": settings,
-        }
-        conn.execute(
-            "INSERT INTO receipts(request_id,event,input,result,revision) VALUES (?,?,?,?,?)",
-            (request_id, "preferences", json.dumps(payload), json.dumps(result), revision + 1),
-        )
-        return result
+    return commit_event("preferences", request_id, revision, settings, save_settings)
+
+
+def save_settings(
+    conn: sqlite3.Connection, run: int | None, settings: dict[str, Any]
+) -> dict[str, object]:
+    if error := settings_error(settings):
+        raise Fail(error)
+    summary = resume(conn, run)["summary"] if run is not None else None
+    conn.execute("UPDATE profile SET settings=? WHERE id=1", (json.dumps(settings),))
+    return {
+        "summary": summary,
+        "changes": {"gold": 0, "ap": 0, "stock": [], "discoveries": [], "trust": 0},
+        "settings": settings,
+    }
 
 
 MAX_DOMAIN_SCORE = 100
@@ -638,6 +651,66 @@ def book() -> Result:
         if row is None:
             raise Fail("That celebration is not in the Book of Years.")
         return {"revision": revision, "entries": [], "entry": read_page(row)}
+
+
+@trick.handler("new_game")
+def new_game() -> Result:
+    request_id = trick.payload("request_id")
+    revision = trick.payload("revision", int)
+    replace = trick.payload("replace", bool)
+    return commit_event("new_game", request_id, revision, {"replace": replace}, start_workshop)
+
+
+def start_workshop(
+    conn: sqlite3.Connection, previous: int | None, fields: dict[str, Any]
+) -> dict[str, object]:
+    if previous is not None:
+        if not fields["replace"]:
+            raise Fail("Confirm before replacing your current world.")
+        resume(conn, previous)  # Never replace an unreadable Workshop.
+        conn.execute("DELETE FROM drafts WHERE run=?", (previous,))
+        conn.execute("DELETE FROM stories WHERE run=?", (previous,))
+        conn.execute("DELETE FROM story_choices WHERE run=?", (previous,))
+        conn.execute("DELETE FROM storytelling WHERE run=?", (previous,))
+        conn.execute("UPDATE worlds SET status='replaced' WHERE id=?", (previous,))
+    run = conn.execute("SELECT coalesce(max(id), 0) + 1 FROM worlds").fetchone()[0]
+    conn.execute(
+        """INSERT INTO worlds(id,content_version,seed,status,day,cycle,phase,
+                              gold,ap,repaired,market_open)
+           VALUES (?,?,?,'active',1,1,'morning',120,6,0,0)""",
+        (run, CONTENT_VERSION, run),
+    )
+    conn.execute(
+        "INSERT INTO days(run,day,opening,closed,bundle_claimed) VALUES (?,1,120,0,0)", (run,)
+    )
+    conn.execute("INSERT INTO cycles VALUES (?,1,1,0,'[]','[0,0,0,0,0,0]','locked',0)", (run,))
+    conn.execute("INSERT INTO town VALUES (?,0,0,0,0,0,'[]','{}','[]','{}')", (run,))
+    conn.execute("INSERT INTO storytelling(run,enabled,consent_version) VALUES (?,0,0)", (run,))
+    conn.execute("INSERT INTO drafts VALUES (?,'02','',NULL,'','')", (run,))
+    catalog = load_catalog(CONTENT_VERSION)
+    conn.executemany(
+        "INSERT INTO visitors(run,visitor,trust,clue_known) VALUES (?,?,0,0)",
+        [(run, visitor) for visitor in catalog["visitors"]],
+    )
+    stock = [{"item": item, "quantity": 2} for item in ("MOO", "MEL", "OCE", "PEA", "LAU", "BUD")]
+    conn.executemany(
+        "INSERT INTO stock VALUES (?,?,?)",
+        [(run, jar["item"], jar["quantity"]) for jar in stock],
+    )
+    # The 120 G is the opening balance, never a second credit.
+    conn.execute(
+        """INSERT INTO ledger_lines(run,day,kind,source,gold_delta,ap_delta,stock_delta,detail)
+           VALUES (?,1,'Start','new_game',0,6,?,'{}')""",
+        (run, json.dumps(stock)),
+    )
+    conn.execute("UPDATE profile SET current_run=? WHERE id=1", (run,))
+    current = resume(conn, run)
+    return {
+        "summary": current["summary"],
+        "draft": current["draft"],
+        "run": run,
+        "changes": {"gold": 0, "ap": 6, "stock": stock, "discoveries": [], "trust": 0},
+    }
 
 
 # pana:handlers (npm run trick:add inserts new handlers above this line)

@@ -112,5 +112,9 @@ p {
 }
 
 .book-link {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--pana-space-2);
   margin-top: var(--pana-space-4);
 }

@@ -7,6 +7,7 @@
   const names: Record<string, { name: string }> = visitors;
   const destinations: Record<string, { title: string }> = scenes;
   const places: Record<string, { name: string }> = routes;
+  const starters = Object.values(ingredients).filter((item) => item.source === 'Common');
   const branches = ['Growth', 'Discovery', 'Renewal'];
   const ingredient = (id: string) => (id === '-' ? 'Empty' : jars[id]?.name);
   let tree = $derived(draft?.tree.split(','));
@@ -33,6 +34,16 @@
 
 {#if draft}
   <h2>{destinations[draft.scene]?.title ?? 'Workshop'}</h2>
+  {#if draft.scene === '02'}
+    <article>
+      <h3>Starter jars</h3>
+      <ul class="jars">
+        {#each starters as jar (jar.name)}
+          <li>{jar.name} × 2</li>
+        {/each}
+      </ul>
+    </article>
+  {/if}
   {#if draft.selection}<p>{selection(draft.selection)}</p>{/if}
   {#if draft.slots}
     <p>{draft.slots.split(',').map(ingredient).join(' · ')}</p>
@@ -68,4 +79,15 @@
     {#if letter.reply}<p>{letter.reply}</p>{/if}
   </article>
 {/each}
-<p>Saved progress is read-only in this version.</p>
+{#if draft?.scene !== '02'}<p>Saved progress is read-only in this version.</p>{/if}
+
+<style>
+  .jars {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: var(--pana-space-1) var(--pana-space-3);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  }
+</style>

@@ -182,3 +182,32 @@ it('keeps the selected page when an earlier Book request finishes late', async (
   expect(store.book?.entry?.closing).toBe(783);
   expect(store.bookLoading).toBe(false);
 });
+
+it('recovers a lost replacement reply once and drops edits from the old run', async () => {
+  const id = 'com.juanelojga.dreamsmith';
+  localStorage.setItem('mock-' + id, JSON.stringify({ count: 1, workshop: saved }));
+  const api = createApi(Trick({ id }));
+  const send = api.newGame;
+  const submit = vi.spyOn(api, 'newGame').mockImplementationOnce(async (input) => {
+    await send(input);
+    throw new Error('Lost reply');
+  });
+  const room = new Workshop(api);
+  await room.refresh();
+  const reviewed = room.view!.workshop;
+  room.edits = saved.draft;
+  const pending = room.newGame(reviewed);
+  await room.newGame(reviewed);
+  await pending;
+  expect(submit).toHaveBeenCalledExactlyOnceWith({
+    request_id: expect.any(String),
+    revision: 19,
+    replace: true,
+  });
+  expect(room.recovery).toMatchObject({ phase: 'confirmed', recovered: true, result: { run: 3 } });
+  expect(room.view?.workshop.summary?.run).toBe(3);
+  expect(room.edits).toBeNull();
+  expect(room.view?.workshop.draft?.order).toBeNull();
+  await room.newGame(reviewed);
+  expect(submit).toHaveBeenCalledTimes(1);
+});

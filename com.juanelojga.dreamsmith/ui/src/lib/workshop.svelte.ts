@@ -170,6 +170,23 @@ export class Workshop {
     this.intent = null;
   }
 
+  async newGame(reviewed: WorkshopReply) {
+    if (this.spendingFrozen) return;
+    if (reviewed.revision !== this.view?.workshop.revision) {
+      this.recovery = { phase: 'failed', message: STALE };
+      return;
+    }
+    await this.submit(
+      'new_game',
+      {
+        request_id: crypto.randomUUID(),
+        revision: reviewed.revision,
+        replace: reviewed.summary !== null,
+      },
+      this.api.newGame,
+    );
+  }
+
   beginSettings(keepEdits = false) {
     const current = this.view?.workshop;
     if (!current || this.savingSettings || this.pendingPreferences) return;

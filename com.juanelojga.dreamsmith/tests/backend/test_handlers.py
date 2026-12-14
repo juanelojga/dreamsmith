@@ -4,11 +4,14 @@ plus the manifest checks the validator and the installer make."""
 
 import json
 import os
+import sqlite3
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+
+from saves import OPENING, RESUME, saved_workshop
 
 ROOT = Path(__file__).resolve().parents[2]
 RUN = ROOT / "scripts" / "run.sh"
@@ -50,6 +53,40 @@ class Handlers(unittest.TestCase):
         self.assertTrue(self.data.is_dir())
         subprocess.run(["bash", ROOT / "uninstall.sh"], env=self.env, check=True, timeout=30)
         self.assertFalse(self.data.exists())
+
+    def test_workshop_reopens_fresh_and_legacy(self) -> None:
+        for count in (0, 2):
+            if count:
+                self.data = self.data.parent / "legacy"
+                self.data.mkdir()
+                self.env["TRICK_APP_SUPPORT"] = str(self.data)
+                with sqlite3.connect(self.data / "data.db") as conn:
+                    conn.executescript("""
+                        CREATE TABLE dreams(id INTEGER PRIMARY KEY);
+                        INSERT INTO dreams VALUES (3), (6);
+                        PRAGMA user_version=1;
+                    """)
+                conn.close()
+            for _ in range(2):
+                subprocess.run(["bash", ROOT / "install.sh"], env=self.env, check=True, timeout=30)
+                self.assertEqual(self.run_handler("QUERY", "workshop"), OPENING)
+                self.assertEqual(
+                    self.run_handler("QUERY", "overview"), {"ok": True, "count": count}
+                )
+
+    def test_resume_after_reinstall(self) -> None:
+        saved_workshop(self.data)
+        subprocess.run(["bash", ROOT / "install.sh"], env=self.env, check=True, timeout=30)
+        self.assertEqual(self.run_handler("QUERY", "workshop"), RESUME)
+
+    def test_incompatible_workshop_is_never_replaced(self) -> None:
+        saved_workshop(self.data, version="unknown")
+        for _ in range(2):
+            self.assertEqual(
+                self.run_handler("QUERY", "workshop"),
+                {"ok": False, "error": "Something went wrong. Try again."},
+            )
+            self.assertEqual(self.run_handler("QUERY", "overview"), {"ok": True, "count": 1})
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 

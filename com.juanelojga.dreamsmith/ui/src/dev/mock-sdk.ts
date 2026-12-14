@@ -2,11 +2,13 @@
 // Same shape and failure modes as the real SDK (docs/frontend.md §16).
 //
 // In the browser console:
-//   localStorage.mockMode = 'empty' | 'error' | 'slow' | ''   then reload
+//   localStorage.mockMode = 'empty' | 'error' | 'slow' | 'unreadable' | ''   then reload
+import type { WorkshopReply } from '../lib/api';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 
 interface Db {
   count: number;
+  workshop?: WorkshopReply;
 }
 
 const KEY = 'mock-com.juanelojga.dreamsmith';
@@ -18,6 +20,28 @@ type Handler = (db: Db, input: Record<string, unknown>) => unknown;
 const handlers: { query: Record<string, Handler>; event: Record<string, Handler> } = {
   query: {
     overview: (db) => ({ ok: true, count: db.count }),
+    workshop: (db) =>
+      db.workshop ??
+      ({
+        ok: true,
+        revision: 0,
+        summary: null,
+        letters: [],
+        draft: null,
+        settings: {
+          music: 60,
+          effects: 70,
+          scale: 100,
+          labels: true,
+          reduced: false,
+          keys: 'WLGV',
+        },
+        unlocks: [],
+        influence: [],
+        townSequence: 0,
+        bookCount: 0,
+        nextStep: 'Start a new Workshop.',
+      } satisfies WorkshopReply),
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },
   event: {
@@ -34,6 +58,8 @@ export function Trick({ id }: { id: string }): TrickSdk {
     const mode = localStorage.getItem('mockMode') || '';
     await wait(mode === 'slow' ? 3000 : 150);
     if (mode === 'error') throw new Error('Request failed: 500');
+    if (mode === 'unreadable' && name === 'workshop')
+      return { ok: false, error: 'Something went wrong. Try again.' };
     const fn = handlers[kind][name];
     if (!fn) throw new Error('Request failed: 404');
     const db = mode === 'empty' ? seed() : read();

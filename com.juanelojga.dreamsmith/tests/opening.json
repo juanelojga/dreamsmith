@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "revision": 0,
+  "summary": null,
+  "letters": [],
+  "draft": null,
+  "settings": {
+    "music": 60,
+    "effects": 70,
+    "scale": 100,
+    "labels": true,
+    "reduced": false,
+    "keys": "WLGV"
+  },
+  "unlocks": [],
+  "influence": [],
+  "townSequence": 0,
+  "bookCount": 0,
+  "nextStep": "Start a new Workshop."
+}

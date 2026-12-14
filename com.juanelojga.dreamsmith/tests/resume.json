@@ -1,0 +1,51 @@
+{
+  "ok": true,
+  "revision": 19,
+  "summary": {
+    "run": 2,
+    "status": "active",
+    "day": 1,
+    "cycle": 1,
+    "phase": "morning",
+    "gold": 120,
+    "ap": 6,
+    "repaired": true
+  },
+  "letters": [
+    {
+      "id": "1ORI",
+      "visitor": "ORI",
+      "request": "A peaceful voyage among stars",
+      "tier": "R",
+      "fee": 70,
+      "dueDay": 1,
+      "status": "accepted",
+      "late": false,
+      "clue": "Let the sky hold still.",
+      "trust": 0,
+      "dream": null,
+      "payout": null,
+      "reply": null
+    }
+  ],
+  "draft": {
+    "scene": "17",
+    "selection": "MOO",
+    "order": "1ORI",
+    "slots": "MEL,MOO,LAU,-,-",
+    "tree": ""
+  },
+  "settings": {
+    "music": 60,
+    "effects": 70,
+    "scale": 125,
+    "labels": true,
+    "reduced": false,
+    "keys": "WLGV"
+  },
+  "unlocks": ["loom", "correspondence"],
+  "influence": [0, 0, 0, 0, 0, 0],
+  "townSequence": 0,
+  "bookCount": 1,
+  "nextStep": "Finish Orion's dream at the Loom."
+}

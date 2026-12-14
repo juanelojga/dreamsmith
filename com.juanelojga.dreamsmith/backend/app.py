@@ -1,9 +1,152 @@
 """Dreamsmith workshop handlers."""
 
-from pana_trick import Result, Trick
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+from pana_trick import GENERIC_ERROR, Fail, Result, Trick
 
 MIGRATIONS = [
     "CREATE TABLE dreams(id INTEGER PRIMARY KEY)",
+    """
+    CREATE TABLE worlds(
+      id INTEGER PRIMARY KEY CHECK(id > 0), content_version TEXT NOT NULL, seed INTEGER NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('active','replaced')),
+      day INTEGER NOT NULL CHECK(day >= 1), cycle INTEGER NOT NULL CHECK(cycle >= 1),
+      phase TEXT NOT NULL CHECK(phase IN ('morning','afternoon','night')),
+      gold INTEGER NOT NULL CHECK(gold >= 0), ap INTEGER NOT NULL CHECK(ap BETWEEN 0 AND 6),
+      repaired INTEGER NOT NULL CHECK(repaired IN (0,1)),
+      market_open INTEGER NOT NULL CHECK(market_open IN (0,1))
+    );
+    CREATE UNIQUE INDEX active_world ON worlds(status) WHERE status = 'active';
+    CREATE TABLE profile(
+      id INTEGER PRIMARY KEY CHECK(id = 1), current_run INTEGER REFERENCES worlds,
+      revision INTEGER NOT NULL CHECK(revision >= 0),
+      settings TEXT NOT NULL CHECK(json_valid(settings))
+    );
+    INSERT INTO profile VALUES (1, NULL, 0,
+      '{"music":60,"effects":70,"scale":100,"labels":true,"reduced":false,"keys":"WLGV"}');
+
+    CREATE TABLE stock(
+      run INTEGER NOT NULL REFERENCES worlds, item TEXT NOT NULL,
+      quantity INTEGER NOT NULL CHECK(quantity >= 0), PRIMARY KEY(run,item)
+    );
+    CREATE TABLE visits(
+      run INTEGER NOT NULL REFERENCES worlds, route TEXT NOT NULL,
+      count INTEGER NOT NULL CHECK(count >= 0), PRIMARY KEY(run,route)
+    );
+    CREATE TABLE visitors(
+      run INTEGER NOT NULL REFERENCES worlds, visitor TEXT NOT NULL,
+      trust INTEGER NOT NULL CHECK(trust BETWEEN 0 AND 100),
+      clue_known INTEGER NOT NULL CHECK(clue_known IN (0,1)),
+      best_scene TEXT, last_reply TEXT, PRIMARY KEY(run,visitor)
+    );
+    CREATE TABLE commissions(
+      run INTEGER NOT NULL REFERENCES worlds, id TEXT NOT NULL, visitor TEXT NOT NULL,
+      due_day INTEGER NOT NULL, status TEXT NOT NULL CHECK(status IN
+        ('available','accepted','crafted','delivered','resolved','declined','expired')),
+      late INTEGER NOT NULL CHECK(late IN (0,1)), delivered_day INTEGER, payout INTEGER, reply TEXT,
+      PRIMARY KEY(run,id), FOREIGN KEY(run,visitor) REFERENCES visitors(run,visitor)
+    );
+    CREATE INDEX commissions_status ON commissions(run,status);
+    CREATE TABLE recipes(
+      id INTEGER PRIMARY KEY CHECK(id > 0), run INTEGER NOT NULL REFERENCES worlds,
+      slots TEXT NOT NULL, pinned INTEGER NOT NULL CHECK(pinned IN (0,1)),
+      UNIQUE(run,slots), UNIQUE(run,id)
+    );
+
+    -- SQLite needs a table copy to add the two same-run foreign keys.
+    ALTER TABLE dreams RENAME TO legacy_dreams;
+    CREATE TABLE dreams(
+      id INTEGER PRIMARY KEY, run INTEGER REFERENCES worlds, commission TEXT, recipe INTEGER,
+      traits TEXT CHECK(traits IS NULL OR json_valid(traits)), match INTEGER, day INTEGER,
+      UNIQUE(run,commission),
+      FOREIGN KEY(run,commission) REFERENCES commissions(run,id),
+      FOREIGN KEY(run,recipe) REFERENCES recipes(run,id)
+    );
+    INSERT INTO dreams(id) SELECT id FROM legacy_dreams;
+    DROP TABLE legacy_dreams;
+    CREATE TRIGGER require_dream_history BEFORE INSERT ON dreams
+    WHEN NEW.run IS NULL OR NEW.commission IS NULL OR NEW.recipe IS NULL
+         OR NEW.traits IS NULL OR NEW.match IS NULL OR NEW.day IS NULL
+    BEGIN SELECT RAISE(ABORT, 'New dreams require a complete weave.'); END;
+
+    CREATE TABLE discoveries(
+      run INTEGER NOT NULL REFERENCES worlds, id TEXT NOT NULL, day INTEGER NOT NULL,
+      source TEXT NOT NULL, PRIMARY KEY(run,id)
+    );
+    CREATE TABLE ledger_lines(
+      id INTEGER PRIMARY KEY, run INTEGER NOT NULL REFERENCES worlds, day INTEGER NOT NULL,
+      kind TEXT NOT NULL, source TEXT NOT NULL,
+      gold_delta INTEGER NOT NULL, ap_delta INTEGER NOT NULL,
+      stock_delta TEXT NOT NULL CHECK(json_valid(stock_delta)),
+      detail TEXT NOT NULL CHECK(json_valid(detail))
+    );
+    CREATE INDEX ledger_day ON ledger_lines(run,day);
+    CREATE TABLE days(
+      run INTEGER NOT NULL REFERENCES worlds, day INTEGER NOT NULL, opening INTEGER NOT NULL,
+      closed INTEGER NOT NULL CHECK(closed IN (0,1)), closing INTEGER, overhead INTEGER,
+      waived INTEGER, bundle_claimed INTEGER NOT NULL CHECK(bundle_claimed IN (0,1)),
+      PRIMARY KEY(run,day)
+    );
+    CREATE UNIQUE INDEX open_day ON days(run) WHERE closed = 0;
+    CREATE TABLE drafts(
+      run INTEGER PRIMARY KEY REFERENCES worlds, scene TEXT NOT NULL, selection TEXT NOT NULL,
+      commission TEXT, slots TEXT NOT NULL, tree TEXT NOT NULL,
+      FOREIGN KEY(run,commission) REFERENCES commissions(run,id)
+    );
+    CREATE TABLE cycles(
+      run INTEGER NOT NULL REFERENCES worlds, cycle INTEGER NOT NULL, first_day INTEGER NOT NULL,
+      deliveries INTEGER NOT NULL, routes TEXT NOT NULL CHECK(json_valid(routes)),
+      influence TEXT NOT NULL CHECK(json_valid(influence)),
+      tree_stage TEXT NOT NULL CHECK(tree_stage IN ('locked','rooted','blooming')),
+      traded INTEGER NOT NULL CHECK(traded IN (0,1)), PRIMARY KEY(run,cycle)
+    );
+    CREATE TABLE years(
+      id INTEGER PRIMARY KEY, run INTEGER NOT NULL REFERENCES worlds, cycle INTEGER NOT NULL,
+      destiny TEXT NOT NULL, emphasis TEXT NOT NULL,
+      snapshot TEXT NOT NULL CHECK(json_valid(snapshot)),
+      format_version INTEGER NOT NULL, UNIQUE(run,cycle)
+    );
+    CREATE TABLE town(
+      run INTEGER PRIMARY KEY REFERENCES worlds, cursor_utc INTEGER NOT NULL,
+      paused INTEGER NOT NULL CHECK(paused IN (0,1)), sequence INTEGER NOT NULL,
+      last_seen INTEGER NOT NULL,
+      ambient_count INTEGER NOT NULL CHECK(ambient_count BETWEEN 0 AND 3),
+      threads TEXT NOT NULL CHECK(json_valid(threads)),
+      landmarks TEXT NOT NULL CHECK(json_valid(landmarks)),
+      highlights TEXT NOT NULL CHECK(json_valid(highlights)),
+      last_featured TEXT NOT NULL CHECK(json_valid(last_featured))
+    );
+    CREATE TABLE town_news(
+      run INTEGER NOT NULL REFERENCES worlds, sequence INTEGER NOT NULL, cause TEXT NOT NULL,
+      step INTEGER NOT NULL, scene TEXT NOT NULL, visitor TEXT, action TEXT NOT NULL,
+      origin TEXT NOT NULL CHECK(origin IN ('play','ambient')),
+      PRIMARY KEY(run,sequence), UNIQUE(run,cause,step)
+    );
+    CREATE TABLE storytelling(
+      run INTEGER PRIMARY KEY REFERENCES worlds, enabled INTEGER NOT NULL DEFAULT 0
+      CHECK(enabled IN (0,1)), last_attempt_day INTEGER, consent_version INTEGER NOT NULL
+    );
+    CREATE TABLE story_choices(
+      run INTEGER NOT NULL REFERENCES worlds, category TEXT NOT NULL, mode TEXT NOT NULL,
+      value TEXT NOT NULL, source TEXT NOT NULL, expires_utc INTEGER, order_id TEXT,
+      PRIMARY KEY(run,category,mode),
+      FOREIGN KEY(run,order_id) REFERENCES commissions(run,id)
+    );
+    CREATE TABLE stories(
+      id INTEGER PRIMARY KEY, run INTEGER NOT NULL REFERENCES worlds, commission TEXT NOT NULL,
+      letter TEXT NOT NULL, dream TEXT NOT NULL, slots TEXT NOT NULL, goal TEXT NOT NULL,
+      reason TEXT NOT NULL, quest_state TEXT NOT NULL, consent_version INTEGER NOT NULL,
+      UNIQUE(run,commission), FOREIGN KEY(run,commission) REFERENCES commissions(run,id)
+    );
+    CREATE TABLE receipts(
+      request_id TEXT PRIMARY KEY NOT NULL, event TEXT NOT NULL,
+      input TEXT CHECK(input IS NULL OR json_valid(input)),
+      result TEXT NOT NULL CHECK(json_valid(result)), revision INTEGER NOT NULL
+    );
+    """,
 ]
 
 trick = Trick(MIGRATIONS)
@@ -14,6 +157,252 @@ def overview() -> Result:
     with trick.db() as conn:
         count = conn.execute("SELECT COUNT(*) FROM dreams").fetchone()[0]
     return {"count": count}
+
+
+CONTENT_VERSION = "1"
+CRITICAL_TRAITS = 2
+BONUSES = 4
+PAIR_SIZE = 2
+MAX_VOLUME = 100
+SHORTCUTS = 4
+LOOM_SOCKETS = 5
+TRAITS = set("SWNAIMT")
+DOMAINS = ["Discovery", "Abundance", "Imagination", "Prosperity", "Harmony", "Mystery"]
+
+
+def require(condition: bool) -> None:
+    if not condition:
+        raise Fail(GENERIC_ERROR)
+
+
+def unique_fields(fields: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(fields)
+    require(len(result) == len(fields))
+    return result
+
+
+def validate_vector(vector: list[int]) -> None:
+    require(len(vector) == len(TRAITS) and all(type(n) is int for n in vector))
+
+
+def load_catalog(version: str) -> dict[str, Any]:
+    require(version == CONTENT_VERSION)
+    path = Path(__file__).with_name("catalog-1.json")
+    data: dict[str, Any] = json.loads(path.read_text(), object_pairs_hook=unique_fields)
+    require(data["version"] == version and list(data["domains"]) == DOMAINS)
+    items = data["ingredients"]
+    regular = "MOO MEL ORC OCE STA PEA DUS LAU IDE BUD INK BEL SHA SUN MOS KEY RAI COI FOG KTE"
+    require(set(items) == set(regular.split()) | {"SEC", "SEE", "MID", "PRO", "ECH"})
+    require(list(data["visitors"]) == ["ORI", "CLK", "CAR", "ROW", "ELA", "MER", "KEE", "DRE"])
+    require(list(data["routes"]) == ["forest", "sea", "library"])
+    require(data["fees"] == {"R": 70, "P": 100, "X": 100, "L": 150})
+    for key, item in items.items():
+        validate_vector(item["traits"])
+        require(item["domain"] in DOMAINS and bool(item["motif"]))
+        price = item["price"]
+        require(type(price) is int and price > 0 if key in regular.split() else price is None)
+    motifs = {item["motif"] for item in items.values()}
+    for visitor in data["visitors"].values():
+        validate_vector(visitor["target"])
+        require(visitor["tier"] in data["fees"] and visitor["domain"] in DOMAINS)
+        require(visitor["required"] in motifs and visitor["forbidden"] in motifs | {None})
+        require(
+            len(set(visitor["critical"])) == CRITICAL_TRAITS and set(visitor["critical"]) <= TRAITS
+        )
+    validate_discoveries(data)
+    validate_milestones(data, motifs)
+    return data
+
+
+def validate_discoveries(data: dict[str, Any]) -> None:
+    expected = {"L01": "repair", "Y01": "seal"}
+    for prefix, group in (("C", "visitors"), ("V", "routes"), ("R", "reactions")):
+        for number, key in enumerate(data[group], 1):
+            expected[f"{prefix}{number:02}"] = key
+    require(data["discoveries"] == expected)
+    items = data["ingredients"].keys()
+    for route in data["routes"].values():
+        require(route["guarantee"] in items and route["visitor"] in data["visitors"])
+        require(len(route["bonuses"]) == BONUSES and set(route["bonuses"]) <= items)
+    pairs = set()
+    require(set(data["reactions"]) == {f"R{i:02}" for i in range(1, 13)})
+    for reaction in data["reactions"].values():
+        pair = tuple(reaction["pair"])
+        require(len(pair) == PAIR_SIZE and set(pair) <= items and pair not in pairs)
+        require(set(reaction["delta"]) <= TRAITS)
+        pairs.add(pair)
+
+
+def validate_milestones(data: dict[str, Any], motifs: set[str]) -> None:
+    scenes = data["scenes"]
+    require(set(scenes) == {f"{i:02}" for i in range(1, 39)})
+    require(all(scene["illustration"] in scenes for scene in scenes.values()))
+    for domain in data["domains"].values():
+        require(domain["scene"] in scenes and domain["motif"] in motifs)
+    for stage, deliveries, routes, source in (
+        ("rooted", 3, 2, "Tree takes root"),
+        ("blooming", 5, 3, "Tree blooms"),
+    ):
+        milestone = data["milestones"][stage]
+        require(milestone["deliveries"] == deliveries and milestone["routes"] == routes)
+        gifts = [k for k, item in data["ingredients"].items() if item["source"] == source]
+        require(milestone["grants"] == gifts)
+
+
+def read_letters(
+    conn: sqlite3.Connection, run: int, catalog: dict[str, Any]
+) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT c.*, v.trust, v.clue_known, d.id AS dream
+        FROM commissions c JOIN visitors v ON (v.run,v.visitor) = (c.run,c.visitor)
+        LEFT JOIN dreams d ON (d.run,d.commission) = (c.run,c.id)
+        WHERE c.run = ? AND c.status NOT IN ('declined','expired')
+        ORDER BY c.due_day DESC, c.id
+    """,
+        (run,),
+    )
+    letters = []
+    for row in rows:
+        visitor = catalog["visitors"][row["visitor"]]
+        letters.append(
+            {
+                "id": row["id"],
+                "visitor": row["visitor"],
+                "request": visitor["request"],
+                "tier": visitor["tier"],
+                "fee": catalog["fees"][visitor["tier"]],
+                "dueDay": row["due_day"],
+                "status": row["status"],
+                "late": bool(row["late"]),
+                "clue": visitor["clue"] if row["clue_known"] else None,
+                "trust": row["trust"],
+                "dream": row["dream"],
+                "payout": row["payout"],
+                "reply": row["reply"] if row["status"] == "resolved" else None,
+            }
+        )
+    return letters
+
+
+def next_step(world: sqlite3.Row, letters: list[dict[str, Any]]) -> str:
+    if not world["repaired"]:
+        return "Mend the Loom."
+    if world["day"] == 1:
+        status = next(letter["status"] for letter in letters if letter["id"] == "1ORI")
+        if status == "crafted" and world["phase"] != "night":
+            return "Begin night to deliver Orion's dream."
+        return {
+            "available": "Read Orion's letter.",
+            "accepted": "Finish Orion's dream at the Loom.",
+            "crafted": "Deliver Orion's dream.",
+            "delivered": "Close the ledger for Orion's reply.",
+        }[status]
+    if world["phase"] == "night":
+        return "Review tonight's ledger."
+    return "Read your letters in Correspondence."
+
+
+def resume(conn: sqlite3.Connection, run: int) -> dict[str, object]:
+    world = conn.execute(
+        """
+        SELECT w.*, c.tree_stage, c.influence, t.sequence
+        FROM worlds w JOIN cycles c ON (c.run,c.cycle) = (w.id,w.cycle)
+        JOIN town t ON t.run = w.id WHERE w.id = ? AND w.status = 'active'
+    """,
+        (run,),
+    ).fetchone()
+    require(world is not None)
+    catalog = load_catalog(world["content_version"])
+    letters = read_letters(conn, run, catalog)
+    draft = conn.execute(
+        """
+        SELECT scene, selection, commission AS "order", slots, tree FROM drafts WHERE run = ?
+    """,
+        (run,),
+    ).fetchone()
+    if draft:
+        require(draft["scene"] in catalog["scenes"])
+        if draft["slots"]:
+            slots = draft["slots"].split(",")
+            require(
+                len(slots) == LOOM_SOCKETS and set(slots) <= catalog["ingredients"].keys() | {"-"}
+            )
+
+    influence = json.loads(world["influence"])
+    require(isinstance(influence, list) and len(influence) == len(DOMAINS))
+    require(all(type(n) in (int, float) and n >= 0 for n in influence))
+    unlocks = ["loom", "correspondence"] if world["repaired"] else []
+    if world["day"] > 1:
+        unlocks.extend(["map", "stall", "journal"])
+    if world["market_open"]:
+        unlocks.append("market")
+    if world["tree_stage"] != "locked":
+        unlocks.append(world["tree_stage"])
+    return {
+        "summary": {
+            "run": run,
+            "status": world["status"],
+            "day": world["day"],
+            "cycle": world["cycle"],
+            "phase": world["phase"],
+            "gold": world["gold"],
+            "ap": world["ap"],
+            "repaired": bool(world["repaired"]),
+        },
+        "letters": letters,
+        "draft": dict(draft) if draft else None,
+        "unlocks": unlocks,
+        "influence": influence,
+        "townSequence": world["sequence"],
+        "nextStep": next_step(world, letters),
+    }
+
+
+def read_settings(raw: str) -> dict[str, Any]:
+    settings: dict[str, Any] = json.loads(raw)
+    require(set(settings) == {"music", "effects", "scale", "labels", "reduced", "keys"})
+    require(all(type(settings[k]) is bool for k in ("labels", "reduced")))
+    require(
+        all(
+            type(settings[k]) is int and 0 <= settings[k] <= MAX_VOLUME
+            for k in ("music", "effects")
+        )
+    )
+    require(settings["scale"] in (100, 125, 150, 200))
+    keys = settings["keys"]
+    require(
+        len(keys) == len(set(keys)) == SHORTCUTS
+        and keys.isascii()
+        and keys.isalpha()
+        and keys.isupper()
+    )
+    return settings
+
+
+@trick.handler("workshop")
+def workshop() -> Result:
+    with trick.db() as conn:
+        profile = conn.execute("SELECT * FROM profile WHERE id = 1").fetchone()
+        common = {
+            "revision": profile["revision"],
+            "settings": read_settings(profile["settings"]),
+            "bookCount": conn.execute("SELECT COUNT(*) FROM years").fetchone()[0],
+        }
+        if profile["current_run"] is not None:
+            return {**common, **resume(conn, profile["current_run"])}
+        require(conn.execute("SELECT 1 FROM worlds WHERE status = 'active'").fetchone() is None)
+        load_catalog(CONTENT_VERSION)
+        return {
+            **common,
+            "summary": None,
+            "letters": [],
+            "draft": None,
+            "unlocks": [],
+            "influence": [],
+            "townSequence": 0,
+            "nextStep": "Start a new Workshop.",
+        }
 
 
 # pana:handlers (npm run trick:add inserts new handlers above this line)

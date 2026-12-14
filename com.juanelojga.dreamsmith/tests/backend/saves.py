@@ -1,0 +1,35 @@
+"""Inputs for states that the read-only Trick cannot create yet."""
+
+import json
+import sqlite3
+from pathlib import Path
+
+OPENING = json.loads((Path(__file__).parents[1] / "opening.json").read_text())
+RESUME = json.loads((Path(__file__).parents[1] / "resume.json").read_text())
+
+
+def saved_workshop(data: Path, version: str = "1") -> None:
+    with sqlite3.connect(data / "data.db") as conn:
+        conn.executescript("""
+            PRAGMA foreign_keys = ON;
+            INSERT INTO worlds VALUES (1,'1',1,'replaced',4,2,'night',42,1,1,1);
+            INSERT INTO years VALUES (1,1,1,'Harmony','Growth','{}',1);
+            INSERT INTO visitors VALUES (1,'ORI',60,1,NULL,NULL);
+            INSERT INTO commissions VALUES (1,'1ORI','ORI',1,'resolved',0,1,99,'Old reply');
+            INSERT INTO recipes VALUES (1,1,'MEL,MOO,LAU,OCE,PEA',0);
+            INSERT INTO dreams VALUES (7,1,'1ORI',1,'[99,45,52,35,27,10,100]',92,1);
+        """)
+        conn.execute(
+            "INSERT INTO worlds VALUES (2,?,2,'active',1,1,'morning',120,6,1,0)", (version,)
+        )
+        conn.executescript("""
+            UPDATE profile SET current_run=2, revision=19,
+              settings=json_set(settings,'$.scale',125);
+            INSERT INTO days VALUES (2,1,120,0,NULL,NULL,NULL,0);
+            INSERT INTO cycles VALUES (2,1,1,0,'[]','[0,0,0,0,0,0]','locked',0);
+            INSERT INTO town VALUES (2,0,0,0,0,0,'[]','{}','[]','{}');
+            INSERT INTO visitors VALUES (2,'ORI',0,1,NULL,NULL);
+            INSERT INTO commissions VALUES (2,'1ORI','ORI',1,'accepted',0,NULL,NULL,NULL);
+            INSERT INTO drafts VALUES (2,'17','MOO','1ORI','MEL,MOO,LAU,-,-','');
+        """)
+    conn.close()

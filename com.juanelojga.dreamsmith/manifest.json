@@ -7,6 +7,7 @@
   "app_support_dir": "com.juanelojga.dreamsmith",
   "events": {},
   "queries": {
-    "overview": { "params": {}, "handler": "scripts/run.sh", "returns": "object" }
+    "overview": { "params": {}, "handler": "scripts/run.sh", "returns": "object" },
+    "workshop": { "params": {}, "handler": "scripts/run.sh", "returns": "object" }
   }
 }

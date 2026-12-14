@@ -1,4 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { Trick } from '../dev/mock-sdk';
+import opening from '../../../tests/opening.json';
+import resume from '../../../tests/resume.json';
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { call, createApi } from './api';
 import type { TrickSdk } from './sdk';
 
@@ -27,5 +31,25 @@ describe('createApi', () => {
     const query = vi.fn().mockResolvedValue({ ok: true, count: 2 });
     await expect(createApi(stub({ query })).overview()).resolves.toBe(2);
     expect(query).toHaveBeenCalledWith('overview');
+  });
+});
+
+describe('Workshop queries through the Mock SDK', () => {
+  afterEach(() => localStorage.clear());
+  it('also opens old count-only installations without creating a Workshop', async () => {
+    const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+    localStorage.setItem('mock-com.juanelojga.dreamsmith', JSON.stringify({ count: 2 }));
+    expect(await api.workshop()).toEqual(opening);
+    expect(await api.overview()).toBe(2);
+  });
+  it('reads a saved checkpoint and reports an unreadable save', async () => {
+    const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+    localStorage.setItem(
+      'mock-com.juanelojga.dreamsmith',
+      JSON.stringify({ count: 1, workshop: resume }),
+    );
+    expect(await api.workshop()).toEqual(resume);
+    localStorage.setItem('mockMode', 'unreadable');
+    await expect(api.workshop()).rejects.toThrow('Something went wrong. Try again.');
   });
 });

@@ -1,6 +1,61 @@
 // The only file that knows handler names. Components and stores call this, never the SDK.
 import type { Result, TrickSdk } from './sdk';
 
+export interface Summary {
+  run: number;
+  status: 'active';
+  day: number;
+  cycle: number;
+  phase: 'morning' | 'afternoon' | 'night';
+  gold: number;
+  ap: number;
+  repaired: boolean;
+}
+
+export interface Letter {
+  id: string;
+  visitor: string;
+  request: string;
+  tier: 'R' | 'P' | 'L' | 'X';
+  fee: number;
+  dueDay: number;
+  status: 'available' | 'accepted' | 'crafted' | 'delivered' | 'resolved' | 'declined' | 'expired';
+  late: boolean;
+  clue: string | null;
+  trust: number;
+  dream: number | null;
+  payout: number | null;
+  reply: string | null;
+}
+
+export interface Draft {
+  scene: string;
+  selection: string;
+  order: string | null;
+  slots: string;
+  tree: string;
+}
+
+export interface WorkshopReply extends Result {
+  revision: number;
+  summary: Summary | null;
+  letters: Letter[];
+  draft: Draft | null;
+  settings: {
+    music: number;
+    effects: number;
+    scale: number;
+    labels: boolean;
+    reduced: boolean;
+    keys: string;
+  };
+  unlocks: string[];
+  influence: number[];
+  townSequence: number;
+  bookCount: number;
+  nextStep: string;
+}
+
 // pana:types (npm run trick:add inserts reply types above this line)
 
 /** A handler can fail two ways: the SDK throws (non-2xx), or it returns { ok: false }. */
@@ -14,6 +69,7 @@ export function createApi(trick: TrickSdk) {
   return {
     trickId: trick.id,
     overview: async () => (await call(trick.query<Result & { count: number }>('overview'))).count,
+    workshop: () => call(trick.query<WorkshopReply>('workshop')),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

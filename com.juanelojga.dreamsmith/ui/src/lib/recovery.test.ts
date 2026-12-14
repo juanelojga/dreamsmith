@@ -1,5 +1,6 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { call, createApi, type EventResult } from './api';
+import { Trick } from '../dev/mock-sdk';
 import { Workshop } from './workshop.svelte';
 import resume from '../../../tests/resume.json';
 import weave from '../../../tests/weave.json';
@@ -8,34 +9,34 @@ const fields = { request_id: 'Weave-7', revision: 19, order: '1ORI', slots: weav
 const result = { ...weave, revision: 20, summary: { ...weave.summary, run: 2 } };
 const hit = { ok: true, revision: 21, found: true, event: 'weave', result };
 
+afterEach(() => localStorage.clear());
+
 async function session() {
-  let save = resume;
+  const id = 'com.juanelojga.dreamsmith';
+  const sdk = Trick({ id });
+  const update = (revision: number, gold: number) =>
+    localStorage.setItem(
+      'mock-' + id,
+      JSON.stringify({
+        count: 1,
+        workshop: { ...resume, revision, summary: { ...resume.summary, gold } },
+      }),
+    );
+  update(19, 120);
   const lookup = vi.fn().mockResolvedValue(hit);
   const sendEvent = vi.fn().mockRejectedValue(new Error('Lost reply'));
   const notify = vi.fn();
   const api = createApi({
-    id: 'dreamsmith',
+    ...sdk,
     sendEvent,
     notify,
-    query: async <T>(name: string, params?: Record<string, unknown>) => {
-      if (name === 'receipt') return lookup(params);
-      return (name === 'overview' ? { ok: true, count: 1 } : save) as T;
-    },
+    query: (name, params) => (name === 'receipt' ? lookup(params) : sdk.query(name, params)),
   });
   const store = new Workshop(api);
   await store.refresh();
   const submit = (payload = fields) =>
     store.submit('weave', payload, (input) => call<EventResult>(sendEvent('weave', input)));
-  return {
-    store,
-    submit,
-    lookup,
-    sendEvent,
-    notify,
-    update: (revision: number, gold: number) => {
-      save = { ...resume, revision, summary: { ...resume.summary, gold } };
-    },
-  };
+  return { store, submit, lookup, sendEvent, notify, update };
 }
 
 it('freezes other submissions, recovers the dream and refreshes the newer balance', async () => {
@@ -204,4 +205,17 @@ it('never retries an in-flight lookup after the Workshop closes', async () => {
   });
   await submit();
   expect(sendEvent).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  { ...miss, ok: 'true' },
+  { ...miss, event: 'weave', result },
+  { ok: true, revision: 19, found: false },
+])('requires a complete, unambiguous miss before retrying', async (reply) => {
+  const { store, submit, lookup, sendEvent } = await session();
+  lookup.mockResolvedValueOnce(reply);
+  await submit();
+  expect(sendEvent).toHaveBeenCalledTimes(1);
+  expect(store.spendingFrozen).toBe(true);
+  expect(store.recovery?.phase).toBe('uncertain');
 });

@@ -52,7 +52,9 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       } satisfies WorkshopReply),
     receipt: (db, { request_id }, role) => {
       if (typeof request_id !== 'string') return { ok: false, error: 'Missing request_id.' };
-      if (!request_id.trim()) return { ok: false, error: 'A request ID is required.' };
+      // eslint-disable-next-line no-control-regex -- Python str.strip() includes ASCII information separators.
+      if (/^[\p{White_Space}\u001c-\u001f]*$/u.test(request_id))
+        return { ok: false, error: 'A request ID is required.' };
       const revision = db.workshop?.revision ?? 0;
       if (!db.receipts || !Object.hasOwn(db.receipts, request_id))
         return { ok: true, revision, found: false, event: null, result: null };

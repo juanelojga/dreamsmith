@@ -101,12 +101,22 @@ it('keeps all five choices through Check again and shows the dream beside the li
   save(resume, 1);
   const { component, unmount } = open();
   await screen.findByText(/120 G/);
-  const send = vi.fn().mockRejectedValue(new Error('Lost reply'));
-  await component.submit(
+  let loseReply!: (reason: Error) => void;
+  const first = new Promise<never>((_, reject) => {
+    loseReply = reject;
+  });
+  const send = vi.fn().mockReturnValueOnce(first).mockRejectedValue(new Error('Lost reply'));
+  const pending = component.submit(
     'weave',
     { request_id: 'Weave-7', revision: 19, order: '1ORI', slots: weave.dream.slots },
     send,
   );
+  expect((await screen.findByLabelText('Saving')).getAttribute('aria-busy')).toBe('true');
+  loseReply(new Error('Lost reply'));
+  expect((await screen.findByLabelText('Checking your receipt')).getAttribute('aria-busy')).toBe(
+    'true',
+  );
+  await pending;
   const banner = await screen.findByRole('alert');
   for (const ingredient of [
     'Forgotten Melody',

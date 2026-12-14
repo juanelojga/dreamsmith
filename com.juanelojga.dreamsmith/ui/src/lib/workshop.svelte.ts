@@ -1,4 +1,11 @@
-import { HandlerError, type Api, type Draft, type EventResult, type WorkshopReply } from './api';
+import {
+  HandlerError,
+  type Api,
+  type Draft,
+  type EventResult,
+  type ReceiptReply,
+  type WorkshopReply,
+} from './api';
 import type { Result } from './sdk';
 
 interface ReviewedFields {
@@ -13,8 +20,14 @@ interface Intent extends ReviewedFields {
   send: () => Promise<EventResult>;
 }
 
-function validResult(result: EventResult) {
+function validSuccessEnvelope(result: EventResult) {
   return result?.ok === true && Number.isInteger(result.revision) && !!result.request_id;
+}
+
+function validReceipt(reply: ReceiptReply) {
+  if (reply?.ok !== true || !Number.isInteger(reply.revision)) return false;
+  if (reply.found === true) return !!reply.event && validSuccessEnvelope(reply.result);
+  return reply.found === false && reply.event === null && reply.result === null;
 }
 
 const STALE = 'The Workshop changed. Review it and try again.';
@@ -78,7 +91,7 @@ export class Workshop {
       if (error instanceof HandlerError) return this.fail(intent, error.message);
       return this.lostReply(intent);
     }
-    if (!validResult(result) || result.request_id !== intent.request_id)
+    if (!validSuccessEnvelope(result) || result.request_id !== intent.request_id)
       return this.lostReply(intent);
     await this.confirm(intent, result, intent.retried);
   }
@@ -120,13 +133,7 @@ export class Workshop {
       return this.uncertain(intent);
     }
     if (this.intent !== intent) return;
-    if (
-      !receipt?.ok ||
-      !Number.isInteger(receipt.revision) ||
-      typeof receipt.found !== 'boolean' ||
-      (receipt.found && !validResult(receipt.result))
-    )
-      return this.uncertain(intent);
+    if (!validReceipt(receipt)) return this.uncertain(intent);
     this.revision = Math.max(this.revision, receipt.revision);
     if (receipt.found) {
       if (receipt.event !== intent.event || receipt.result.request_id !== intent.request_id)

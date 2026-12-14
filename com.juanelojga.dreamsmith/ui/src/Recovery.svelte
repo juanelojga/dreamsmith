@@ -8,6 +8,13 @@
   let state = $derived(room.recovery);
   let result = $derived(state?.phase === 'confirmed' ? state.result : null);
   let slots = $derived(state?.phase === 'confirmed' ? result?.dream?.slots : state?.slots);
+  let busyLabel = $derived(
+    state?.phase === 'sending'
+      ? 'Saving'
+      : state?.phase === 'checking'
+        ? 'Checking your receipt'
+        : undefined,
+  );
   let problem = $derived(state?.phase === 'uncertain' || state?.phase === 'failed');
 </script>
 
@@ -15,6 +22,9 @@
   <div class="pana-banner-frame" role={problem ? 'alert' : 'status'}>
     <div
       class="pana-banner"
+      role="group"
+      aria-busy={busyLabel ? 'true' : undefined}
+      aria-label={busyLabel}
       class:pana-banner--info={!problem && !result}
       class:pana-banner--success={!!result}
       class:pana-banner--warning={state.phase === 'uncertain'}
@@ -36,7 +46,7 @@
           {:else if state.phase === 'uncertain'}
             Save not yet confirmed
           {:else}
-            {state.phase === 'checking' ? 'Checking your receipt…' : 'Saving…'}
+            {busyLabel}…
           {/if}
         </div>
         {#if 'message' in state}

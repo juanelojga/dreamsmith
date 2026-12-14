@@ -63,7 +63,10 @@ describe('Receipt lookup through the Mock SDK', () => {
     const sdk = Trick({ id });
     const api = createApi(sdk);
     expect(await sdk.query('receipt')).toEqual({ ok: false, error: 'Missing request_id.' });
-    await expect(api.receipt({ request_id: '  ' })).rejects.toThrow('A request ID is required.');
+    for (const request_id of ['  ', '\u0085', '\u001c']) {
+      await expect(api.receipt({ request_id })).rejects.toThrow('A request ID is required.');
+    }
+    expect((await api.receipt({ request_id: '\ufeff' })).found).toBe(false);
     await expect(api.receipt({ request_id: 'toString' })).resolves.toEqual({
       ok: true,
       revision: 0,

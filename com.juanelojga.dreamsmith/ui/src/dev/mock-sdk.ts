@@ -3,16 +3,115 @@
 //
 // In the browser console:
 //   localStorage.mockMode = 'empty' | 'error' | 'slow' | 'unreadable' | ''   then reload
-import type { WorkshopReply } from '../lib/api';
+import type { Preferences, PreferencesReply, WorkshopReply } from '../lib/api';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 
 interface Db {
   count: number;
   workshop?: WorkshopReply;
+  receipts?: {
+    request_id: string;
+    event: string;
+    input: Preferences;
+    result: PreferencesReply;
+    revision: number;
+  }[];
 }
 
 const KEY = 'mock-com.juanelojga.dreamsmith';
 const seed = (): Db => ({ count: 0 });
+
+const workshop = (db: Db): WorkshopReply =>
+  db.workshop ??
+  ({
+    ok: true,
+    revision: 0,
+    summary: null,
+    letters: [],
+    draft: null,
+    settings: {
+      music: 60,
+      effects: 70,
+      scale: 100,
+      labels: true,
+      reduced: false,
+      keys: 'WLGV',
+    },
+    unlocks: [],
+    influence: [],
+    townSequence: 0,
+    bookCount: 0,
+    nextStep: 'Start a new Workshop.',
+  } satisfies WorkshopReply);
+
+const fields = {
+  request_id: 'text',
+  revision: 'a whole number',
+  music: 'a whole number',
+  effects: 'a whole number',
+  scale: 'a whole number',
+  labels: 'true or false',
+  reduced: 'true or false',
+  keys: 'text',
+} satisfies Record<keyof Preferences, string>;
+
+function savePreferences(db: Db, input: Record<string, unknown>) {
+  const reject = (error: string) => ({ ok: false, error });
+  for (const [key, type] of Object.entries(fields)) {
+    const value = input[key];
+    if (value === undefined) return reject(`Missing ${key}.`);
+    if (
+      type === 'a whole number'
+        ? !Number.isInteger(value)
+        : typeof value !== (type === 'text' ? 'string' : 'boolean')
+    )
+      return reject(`${key} must be ${type}.`);
+  }
+  const { request_id, revision, music, effects, scale, labels, reduced, keys } =
+    input as Preferences;
+  if (!request_id.trim()) return reject('A request ID is required.');
+  const settings = { music, effects, scale, labels, reduced, keys };
+  const payload = { request_id, revision, ...settings };
+  const receipt = db.receipts?.find((r) => r.request_id === request_id);
+  if (receipt) {
+    if (
+      receipt.event !== 'preferences' ||
+      Object.entries(receipt.input).some(([key, value]) => input[key] !== value)
+    )
+      return reject('This request was already used for a different action.');
+    return receipt.result;
+  }
+  const current = workshop(db);
+  if (current.revision !== revision)
+    return reject('The Workshop changed. Review it and try again.');
+  if (
+    music < 0 ||
+    music > 100 ||
+    effects < 0 ||
+    effects > 100 ||
+    ![100, 125, 150, 200].includes(scale) ||
+    !/^[A-Z]{4}$/.test(keys)
+  )
+    return reject('Check the volume, text size and shortcut keys.');
+  if (new Set(keys).size !== 4) return reject('Two actions cannot use the same key.');
+  const result: PreferencesReply = {
+    ok: true,
+    request_id,
+    revision: revision + 1,
+    summary: current.summary,
+    changes: { gold: 0, ap: 0, stock: [], discoveries: [], trust: 0 },
+    settings,
+  };
+  db.workshop = { ...current, settings, revision: result.revision };
+  (db.receipts ??= []).push({
+    request_id,
+    event: 'preferences',
+    input: payload,
+    result,
+    revision: result.revision,
+  });
+  return result;
+}
 
 type Handler = (db: Db, input: Record<string, unknown>) => unknown;
 
@@ -20,31 +119,11 @@ type Handler = (db: Db, input: Record<string, unknown>) => unknown;
 const handlers: { query: Record<string, Handler>; event: Record<string, Handler> } = {
   query: {
     overview: (db) => ({ ok: true, count: db.count }),
-    workshop: (db) =>
-      db.workshop ??
-      ({
-        ok: true,
-        revision: 0,
-        summary: null,
-        letters: [],
-        draft: null,
-        settings: {
-          music: 60,
-          effects: 70,
-          scale: 100,
-          labels: true,
-          reduced: false,
-          keys: 'WLGV',
-        },
-        unlocks: [],
-        influence: [],
-        townSequence: 0,
-        bookCount: 0,
-        nextStep: 'Start a new Workshop.',
-      } satisfies WorkshopReply),
+    workshop: (db) => workshop(db),
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },
   event: {
+    preferences: (db, input) => savePreferences(db, input),
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
 };

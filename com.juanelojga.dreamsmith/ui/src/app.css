@@ -102,3 +102,11 @@ article,
 p {
   margin: 0;
 }
+
+.still *,
+.still *::before,
+.still *::after,
+.still *::backdrop {
+  animation: none !important;
+  transition: none !important;
+}

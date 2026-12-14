@@ -1,4 +1,11 @@
-import { HandlerError, type Api, type Draft, type WorkshopReply } from './api';
+import {
+  HandlerError,
+  type Api,
+  type Draft,
+  type Preferences,
+  type Settings,
+  type WorkshopReply,
+} from './api';
 import type { Result } from './sdk';
 
 interface View {
@@ -15,7 +22,65 @@ export class Workshop {
   private again = false;
   private revision = 0;
 
+  settingsDraft = $state<Settings | null>(null);
+  settingsError = $state('');
+  savingSettings = $state(false);
+  pendingPreferences = $state.raw<Preferences | null>(null);
+  private settingsBase = $state.raw<WorkshopReply | null>(null);
+  settingsChanged = $derived(this.settingsBase?.revision !== this.view?.workshop.revision);
+
   constructor(private api: Api) {}
+
+  beginSettings(keepEdits = false) {
+    const current = this.view?.workshop;
+    if (!current || this.savingSettings) return;
+    const settings = { ...current.settings };
+    if (keepEdits && this.settingsDraft && this.settingsBase) {
+      for (const key of Object.keys(settings) as (keyof Settings)[]) {
+        if (this.settingsDraft[key] !== this.settingsBase.settings[key])
+          Object.assign(settings, { [key]: this.settingsDraft[key] });
+      }
+    }
+    this.pendingPreferences = null;
+    this.settingsBase = current;
+    this.settingsDraft = settings;
+    this.settingsError = '';
+  }
+
+  async saveSettings() {
+    if (this.savingSettings || !this.settingsDraft || !this.settingsBase || this.settingsChanged)
+      return false;
+    this.savingSettings = true;
+    this.settingsError = '';
+    try {
+      const pending = this.pendingPreferences;
+      const draft = this.settingsDraft;
+      if (
+        !pending ||
+        (Object.keys(draft) as (keyof Settings)[]).some((key) => draft[key] !== pending[key])
+      ) {
+        this.pendingPreferences = {
+          ...draft,
+          request_id: crypto.randomUUID(),
+          revision: this.settingsBase.revision,
+        };
+      }
+      const result = await this.api.preferences(this.pendingPreferences!);
+      this.pendingPreferences = null;
+      await this.afterEvent(result);
+      return true;
+    } catch (error) {
+      if (error instanceof HandlerError) this.pendingPreferences = null;
+      this.settingsError =
+        error instanceof HandlerError
+          ? error.message
+          : 'Could not confirm the save. Check the saved settings before trying again.';
+      await this.refresh();
+      return false;
+    } finally {
+      this.savingSettings = false;
+    }
+  }
 
   afterEvent(result: Result & { revision: number }) {
     if (result.ok) {

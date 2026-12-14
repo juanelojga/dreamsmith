@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { WorkshopReply } from './lib/api';
+  import { destinations, shortcut } from './lib/shortcuts';
   import Icon from './lib/Icon.svelte';
 
   import { milestones } from '../../backend/catalog-1.json';
@@ -24,13 +25,43 @@
   ]);
   let blooming = $derived(save.unlocks.includes('blooming'));
   let rooted = $derived(save.unlocks.includes('rooted'));
+  function navigate(event: KeyboardEvent) {
+    const key = shortcut(event);
+    if (!key || document.querySelector('dialog[open], [aria-modal="true"], [popover]:popover-open'))
+      return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest(
+        'input, textarea, select, [contenteditable], [role="textbox"], [role="dialog"], [role="menu"]',
+      )
+    )
+      return;
+    const index = save.settings.keys.indexOf(key);
+    if (index < 0) return;
+    event.preventDefault();
+    document.getElementById('station-' + index)?.focus();
+  }
 </script>
 
-<section aria-labelledby="stations">
-  <h2 id="stations">Workshop stations</h2>
+<svelte:window onkeydown={navigate} />
+
+<section aria-labelledby="station-0">
+  <h2 id="station-0" tabindex="-1" aria-keyshortcuts={save.settings.keys[0]}>
+    Workshop stations
+    <span class="key-label" class:optional={!save.settings.labels}>
+      <span class="pana-badge">{save.settings.keys[0]}</span>
+    </span>
+  </h2>
   <ul class="pana-list pana-list--wrap pana-list--divided" role="list">
     {#each stations as [icon, title, detail] (title)}
-      <li class="pana-list__item pana-list__item--emphasized">
+      {@const index = destinations.indexOf(title)}
+      {@const key = save.settings.keys[index]}
+      <li
+        class="pana-list__item pana-list__item--emphasized"
+        id={key ? 'station-' + index : undefined}
+        tabindex="-1"
+        aria-keyshortcuts={key}
+      >
         {#if save.settings.scale < 200}<span class="pana-list__start" aria-hidden="true">
             <Icon name={icon} />
           </span>{/if}
@@ -38,6 +69,11 @@
           <span class="pana-list__title">{title}</span>
           <span class="pana-list__description">{detail}</span>
         </span>
+        {#if key}
+          <span class="key-label" class:optional={!save.settings.labels}>
+            <span class="pana-badge">{key}</span>
+          </span>
+        {/if}
       </li>
     {/each}
   </ul>
@@ -69,3 +105,12 @@
     </div>
   </details>
 </section>
+
+<style>
+  :is(h2, li):not(:hover, :focus) .optional {
+    visibility: hidden;
+  }
+  :is(h2, li):focus {
+    outline: var(--pana-focus-ring-width) solid currentColor;
+  }
+</style>

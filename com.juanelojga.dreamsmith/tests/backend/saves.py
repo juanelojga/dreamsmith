@@ -1,4 +1,4 @@
-"""Inputs for states that the read-only Trick cannot create yet."""
+"""Inputs for states that the Trick cannot create yet."""
 
 import json
 import sqlite3
@@ -6,6 +6,8 @@ from pathlib import Path
 
 OPENING = json.loads((Path(__file__).parents[1] / "opening.json").read_text())
 RESUME = json.loads((Path(__file__).parents[1] / "resume.json").read_text())
+QUIET = json.loads((Path(__file__).parents[1] / "preferences.json").read_text())
+PREFERENCES = {"request_id": "quiet", "revision": 0, **QUIET["settings"]}
 
 
 def saved_workshop(data: Path, version: str = "1") -> None:

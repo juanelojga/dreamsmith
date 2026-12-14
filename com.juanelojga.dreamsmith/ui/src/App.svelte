@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import Settings from './Settings.svelte';
   import type { Api } from './lib/api';
   import Icon from './lib/Icon.svelte';
   import { Workshop } from './lib/workshop.svelte';
@@ -17,13 +19,14 @@
   let draft = $derived(room.edits ?? save?.draft ?? null);
   let opened = $state<number | null>(null);
   let inside = $derived(summary && opened === summary.run);
+  const systemMotion = new MediaQuery('(prefers-reduced-motion: reduce)');
+  let still = $derived(
+    systemMotion.current || !!save?.settings.reduced || !!room.settingsDraft?.reduced,
+  );
+  let savedSettings = $state(false);
 </script>
 
-<div
-  class="workshop"
-  class:still={save?.settings.reduced}
-  style:zoom={(save?.settings.scale ?? 100) / 100}
->
+<div class="workshop" class:still style:zoom={(save?.settings.scale ?? 100) / 100}>
   {#if room.error}
     <div class="pana-banner-frame" role="alert">
       <div class="pana-banner pana-banner--error">
@@ -100,11 +103,26 @@
               <h1 class="pana-empty-state__title">New game</h1>
               <p class="pana-empty-state__description">
                 {count ? 'Your earlier dreams still count.' : 'The Loom awaits its first dream.'}
-                This preview is read-only. Ask Pana “How many dreams have I woven?”
+                Starting a game is coming later. Ask Pana “How many dreams have I woven?”
               </p>
             </div>
           </div>
         {/if}
+        <div class="history">
+          <button
+            type="button"
+            class="pana-button pana-button--secondary"
+            data-sheet-open="settings"
+            disabled={room.savingSettings}
+            onclick={() => {
+              savedSettings = false;
+              if (!room.settingsDraft) room.beginSettings();
+            }}
+          >
+            <Icon name="settings-01" /> Settings
+          </button>
+          {#if savedSettings}<p role="status">Settings saved.</p>{/if}
+        </div>
       {/if}
     </div>
     {#if save}
@@ -114,3 +132,12 @@
     {/if}
   </div>
 </div>
+
+{#if save}
+  <Settings
+    {room}
+    {still}
+    systemMotion={systemMotion.current}
+    onsaved={() => (savedSettings = true)}
+  />
+{/if}

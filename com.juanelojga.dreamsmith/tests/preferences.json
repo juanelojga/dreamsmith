@@ -1,0 +1,15 @@
+{
+  "ok": true,
+  "request_id": "quiet",
+  "revision": 1,
+  "summary": null,
+  "changes": { "gold": 0, "ap": 0, "stock": [], "discoveries": [], "trust": 0 },
+  "settings": {
+    "music": 0,
+    "effects": 100,
+    "scale": 200,
+    "labels": false,
+    "reduced": true,
+    "keys": "ASDF"
+  }
+}

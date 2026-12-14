@@ -405,24 +405,31 @@ def resume(conn: sqlite3.Connection, run: int) -> dict[str, object]:
     }
 
 
-def read_settings(raw: str) -> dict[str, Any]:
-    settings: dict[str, Any] = json.loads(raw)
-    require(set(settings) == {"music", "effects", "scale", "labels", "reduced", "keys"})
-    require(all(type(settings[k]) is bool for k in ("labels", "reduced")))
-    require(
+def settings_error(settings: dict[str, Any]) -> str | None:
+    keys = settings["keys"]
+    if not (
         all(
             type(settings[k]) is int and 0 <= settings[k] <= MAX_VOLUME
             for k in ("music", "effects")
         )
-    )
-    require(settings["scale"] in (100, 125, 150, 200))
-    keys = settings["keys"]
-    require(
-        len(keys) == len(set(keys)) == SHORTCUTS
+        and settings["scale"] in (100, 125, 150, 200)
+        and isinstance(keys, str)
+        and len(keys) == SHORTCUTS
         and keys.isascii()
         and keys.isalpha()
         and keys.isupper()
-    )
+    ):
+        return "Check the volume, text size and shortcut keys."
+    if len(set(keys)) != SHORTCUTS:
+        return "Two actions cannot use the same key."
+    return None
+
+
+def read_settings(raw: str) -> dict[str, Any]:
+    settings: dict[str, Any] = json.loads(raw)
+    require(set(settings) == {"music", "effects", "scale", "labels", "reduced", "keys"})
+    require(all(type(settings[k]) is bool for k in ("labels", "reduced")))
+    require(settings_error(settings) is None)
     return settings
 
 
@@ -449,6 +456,55 @@ def workshop() -> Result:
             "townSequence": 0,
             "nextStep": "Start a new Workshop.",
         }
+
+
+@trick.handler("preferences")
+def preferences() -> Result:
+    request_id = trick.payload("request_id")
+    revision = trick.payload("revision", int)
+    settings = {
+        "music": trick.payload("music", int),
+        "effects": trick.payload("effects", int),
+        "scale": trick.payload("scale", int),
+        "labels": trick.payload("labels", bool),
+        "reduced": trick.payload("reduced", bool),
+        "keys": trick.payload("keys"),
+    }
+    if not request_id.strip():
+        raise Fail("A request ID is required.")
+    payload = {"request_id": request_id, "revision": revision, **settings}
+    with trick.db() as conn:
+        receipt = conn.execute(
+            "SELECT * FROM receipts WHERE request_id=?", (request_id,)
+        ).fetchone()
+        if receipt:
+            if receipt["event"] != "preferences" or json.loads(receipt["input"]) != payload:
+                raise Fail("This request was already used for a different action.")
+            result: dict[str, object] = json.loads(receipt["result"])
+            return result
+        profile = conn.execute("SELECT * FROM profile WHERE id=1").fetchone()
+        if profile["revision"] != revision:
+            raise Fail("The Workshop changed. Review it and try again.")
+        if error := settings_error(settings):
+            raise Fail(error)
+        run = profile["current_run"]
+        summary = resume(conn, run)["summary"] if run is not None else None
+        conn.execute(
+            "UPDATE profile SET settings=?, revision=revision+1 WHERE id=1", (json.dumps(settings),)
+        )
+        result = {
+            "ok": True,
+            "request_id": request_id,
+            "revision": revision + 1,
+            "summary": summary,
+            "changes": {"gold": 0, "ap": 0, "stock": [], "discoveries": [], "trust": 0},
+            "settings": settings,
+        }
+        conn.execute(
+            "INSERT INTO receipts(request_id,event,input,result,revision) VALUES (?,?,?,?,?)",
+            (request_id, "preferences", json.dumps(payload), json.dumps(result), revision + 1),
+        )
+        return result
 
 
 # pana:handlers (npm run trick:add inserts new handlers above this line)

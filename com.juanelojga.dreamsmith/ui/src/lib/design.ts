@@ -41,3 +41,9 @@ export function pana(
       `[pana] ${name} is not loaded: add its component to panaTrick() in vite.config.ts`,
     );
 }
+
+declare module 'svelte/elements' {
+  interface HTMLAttributes<T extends EventTarget> {
+    'onpana-change'?: (event: CustomEvent<{ value: number }> & { currentTarget: T }) => void;
+  }
+}

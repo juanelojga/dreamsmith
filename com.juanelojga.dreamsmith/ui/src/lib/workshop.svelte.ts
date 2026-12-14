@@ -1,4 +1,5 @@
 import {
+  askEvent,
   HandlerError,
   decisionEvent,
   type Decision,
@@ -271,6 +272,17 @@ export class Workshop {
   letterLoading = $state(false);
   letterError = $state('');
   private letterRequest = 0;
+
+  get canAsk() {
+    return !!this.terms?.canAsk && this.terms.letter.id === this.order && !this.decisionPending;
+  }
+
+  async askClue() {
+    if (!this.terms || !this.canAsk) return;
+    const intent = this.reviewedIntent(this.terms);
+    if (intent)
+      await this.submit(askEvent, { ...intent, order: this.terms.letter.id }, this.api.askClue);
+  }
 
   get canDecline() {
     const summary = this.view?.workshop.summary;

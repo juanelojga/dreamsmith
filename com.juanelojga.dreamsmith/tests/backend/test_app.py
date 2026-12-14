@@ -14,6 +14,8 @@ from pana_trick import Trick
 from saves import (
     ACCEPT,
     ACCEPTED,
+    ASK,
+    ASKED,
     BOOK,
     FIRST,
     MEND,
@@ -952,3 +954,106 @@ class CommissionTest(unittest.TestCase):
         )
         self.assertFalse(receipt["found"])
         self.assertEqual(self.decide(), ACCEPTED)
+
+
+class AskClueTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.data = Path(tmp.name)
+        trick.call("new_game", app_support=self.data, payload=START)
+        trick.call("repair_loom", app_support=self.data, payload=MEND)
+
+    def ask(self, **fields: object) -> dict[str, Any]:
+        return trick.call("ask_clue", app_support=self.data, payload={**ASK, **fields})
+
+    def test_free_clue_keeps_the_request_open_and_survives_reopening(self) -> None:
+        before = trick.call("workshop", app_support=self.data)
+        self.assertEqual(self.ask(), ASKED)
+        self.assertEqual(
+            trick.call("workshop", app_support=self.data),
+            {**before, "revision": 3, "letters": [ASKED["letter"]]},
+        )
+        self.assertEqual(
+            trick.call("commission", app_support=self.data, params={"order": "1ORI"}),
+            {**ORION, "revision": 3, "letter": ASKED["letter"]},
+        )
+
+    def test_rejects_in_contract_order_without_a_receipt_or_changed_letter(self) -> None:
+        def rejected(message: str, **fields: object) -> None:
+            before = trick.call("workshop", app_support=self.data)
+            self.assertEqual(self.ask(**fields), {"ok": False, "error": message})
+            self.assertEqual(trick.call("workshop", app_support=self.data), before)
+            self.assertFalse(
+                trick.call("receipt", app_support=self.data, params={"request_id": "sky"})["found"]
+            )
+
+        rejected("A request ID is required.", request_id=" ", revision=0)
+        rejected(
+            "This request was already used for a different action.", request_id="mend", revision=1
+        )
+        rejected("The Workshop changed. Review it and try again.", revision=1, order="unknown")
+        with sqlite3.connect(self.data / "data.db", isolation_level=None) as conn:
+            conn.execute("UPDATE worlds SET phase='night',repaired=0")
+            rejected("That part of the Workshop is still locked.", order="unknown")
+            conn.execute("UPDATE worlds SET repaired=1")
+            rejected("You cannot do that in this part of the day.", order="unknown")
+            conn.execute("UPDATE worlds SET phase='afternoon', day=2")
+            rejected("That Commission is unavailable.", order="1ori")
+            for status in ("crafted", "delivered", "resolved", "declined", "expired"):
+                conn.execute("UPDATE commissions SET status=?", (status,))
+                rejected("That step is already complete or unavailable.")
+
+    def test_interrupt_then_repeat_and_replay_preserves_original_receipt(self) -> None:
+        before = trick.call("workshop", app_support=self.data)
+        with interrupt_receipt(self.data), redirect_stderr(StringIO()):
+            self.assertEqual(self.ask(), {"ok": False, "error": "Something went wrong. Try again."})
+        self.assertEqual(trick.call("workshop", app_support=self.data), before)
+        params = {"request_id": "sky"}
+        self.assertFalse(trick.call("receipt", app_support=self.data, params=params)["found"])
+        self.assertEqual(self.ask(), ASKED)
+        self.assertEqual(
+            self.ask(request_id="again", revision=3),
+            {**ASKED, "request_id": "again", "revision": 4},
+        )
+        self.assertEqual(self.ask(), ASKED)
+        self.assertEqual(
+            self.ask(order="2ROW"),
+            {"ok": False, "error": "This request was already used for a different action."},
+        )
+        self.assertEqual(
+            trick.call("receipt", app_support=self.data, params=params),
+            {"ok": True, "revision": 4, "found": True, "event": "ask_clue", "result": ASKED},
+        )
+
+    def test_full_counter_allows_both_offers_and_accepted_letters_for_free(self) -> None:
+        with sqlite3.connect(self.data / "data.db") as conn:
+            conn.executescript("""
+                UPDATE worlds SET day=2,phase='afternoon',ap=0,gold=0;
+                UPDATE commissions SET status='accepted',late=1;
+                INSERT INTO commissions(run,id,visitor,due_day,status,late) VALUES
+                    (1,'2CAR','CAR',2,'accepted',0), (1,'2CLK','CLK',2,'accepted',0),
+                    (1,'2ROW','ROW',2,'available',0);
+            """)
+        for order, clue in (
+            (
+                "2ROW",
+                "I want to recognize the waves, "
+                "but just once I'd like to be surprised by the shore.",
+            ),
+            ("1ORI", "Let the sky hold still."),
+        ):
+            before = trick.call("workshop", app_support=self.data)
+            terms = trick.call("commission", app_support=self.data, params={"order": order})
+            self.assertTrue(terms["canAsk"])
+            self.assertFalse(terms["canAccept"])
+            revision = before["revision"]
+            reply = self.ask(request_id=order, order=order, revision=revision)
+            self.assertEqual(reply["letter"], {**terms["letter"], "clue": clue})
+            self.assertEqual(reply["changes"], ASKED["changes"])
+            for letter in before["letters"]:
+                if letter["id"] == order:
+                    letter["clue"] = clue
+            self.assertEqual(
+                trick.call("workshop", app_support=self.data), {**before, "revision": revision + 1}
+            )

@@ -47,6 +47,9 @@ export type Settings = {
 
 export type Preferences = Settings & { request_id: string; revision: number };
 
+export const askEvent = 'ask_clue';
+export type AskClue = { request_id: string; revision: number; order: string };
+
 export const decisionEvent = 'decide';
 export type Decision = {
   request_id: string;
@@ -86,6 +89,11 @@ export interface NewGameReply extends WorkshopEvent {
 export interface RepairLoomReply extends WorkshopEvent {
   summary: Summary;
   letter: Letter;
+}
+
+export interface AskClueReply extends WorkshopEvent {
+  summary: Summary;
+  letter: Letter & { clue: string };
 }
 
 export interface PreferencesReply extends WorkshopEvent {
@@ -222,6 +230,7 @@ export function createApi(trick: TrickSdk) {
     repairLoom: (input: RepairLoom) => call(trick.sendEvent<RepairLoomReply>(repairEvent, input)),
     commission: (input: { order: string }) =>
       call(trick.query<CommissionReply>('commission', input)),
+    askClue: (input: AskClue) => call(trick.sendEvent<AskClueReply>(askEvent, input)),
     decide: (input: Decision) => call(trick.sendEvent<DecideReply>(decisionEvent, input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };

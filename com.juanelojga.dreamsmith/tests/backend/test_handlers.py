@@ -15,6 +15,8 @@ from typing import Any
 from saves import (
     ACCEPT,
     ACCEPTED,
+    ASK,
+    ASKED,
     BOOK,
     FIRST,
     MEND,
@@ -363,6 +365,71 @@ class Handlers(unittest.TestCase):
             self.assertEqual(self.run_handler("QUERY", "commission", order="1ORI"), ORION)
         self.assertEqual(self.run_handler("QUERY", "workshop"), before)
         self.assertEqual(self.run_handler("QUERY", "overview"), {"ok": True, "count": 0})
+
+    def test_ask_clue_replies(self) -> None:
+        def ask(**fields: object) -> dict[str, Any]:
+            return self.run_handler("EVENT", "ask_clue", **{**ASK, **fields})
+
+        for fields, error in (
+            ({"order": 1}, "order must be text."),
+            ({"revision": False}, "revision must be a whole number."),
+            ({"revision": 0}, "Start or continue a world first."),
+            ({"request_id": ""}, "A request ID is required."),
+        ):
+            self.assertEqual(ask(**fields), {"ok": False, "error": error})
+        self.run_handler("EVENT", "new_game", **START)
+        self.assertEqual(
+            ask(revision=1), {"ok": False, "error": "That part of the Workshop is still locked."}
+        )
+        self.run_handler("EVENT", "repair_loom", **MEND)
+        before = self.run_handler("QUERY", "workshop")
+        self.assertEqual(ask(order=""), {"ok": False, "error": "That Commission is unavailable."})
+        with interrupt_receipt(self.data):
+            self.assertEqual(ask(), {"ok": False, "error": "Something went wrong. Try again."})
+        self.assertEqual(self.run_handler("QUERY", "workshop"), before)
+        self.assertFalse(self.run_handler("QUERY", "receipt", request_id="sky")["found"])
+        self.assertEqual(ask(), ASKED)
+        self.assertEqual(
+            ask(request_id="old"),
+            {"ok": False, "error": "The Workshop changed. Review it and try again."},
+        )
+        self.assertEqual(
+            ask(order="other"),
+            {"ok": False, "error": "This request was already used for a different action."},
+        )
+        self.assertEqual(
+            ask(revision=3, request_id="repeat"), {**ASKED, "revision": 4, "request_id": "repeat"}
+        )
+        self.assertEqual(ask(), ASKED)
+        self.assertEqual(
+            self.run_handler("QUERY", "commission", order="1ORI"),
+            {**ORION, "revision": 4, "letter": ASKED["letter"]},
+        )
+        self.assertEqual(
+            self.run_handler("QUERY", "receipt", request_id="sky"),
+            {"ok": True, "revision": 4, "found": True, "event": "ask_clue", "result": ASKED},
+        )
+
+    def test_ask_clue_checks_phase_before_status_and_preserves_the_accepted_letter(self) -> None:
+        self.run_handler("EVENT", "new_game", **START)
+        self.run_handler("EVENT", "repair_loom", **MEND)
+        with sqlite3.connect(self.data / "data.db", isolation_level=None) as conn:
+            conn.execute("UPDATE worlds SET phase='night'")
+            conn.execute("UPDATE commissions SET status='crafted'")
+            self.assertEqual(
+                self.run_handler("EVENT", "ask_clue", **ASK),
+                {"ok": False, "error": "You cannot do that in this part of the day."},
+            )
+            conn.execute("UPDATE worlds SET phase='morning'")
+            self.assertEqual(
+                self.run_handler("EVENT", "ask_clue", **ASK),
+                {"ok": False, "error": "That step is already complete or unavailable."},
+            )
+            conn.execute("UPDATE commissions SET status='accepted'")
+        self.assertEqual(
+            self.run_handler("EVENT", "ask_clue", **ASK),
+            {**ASKED, "letter": {**ASKED["letter"], "status": "accepted"}},
+        )
 
     def test_decide_replies(self) -> None:
         def decide(**fields: object) -> dict[str, Any]:

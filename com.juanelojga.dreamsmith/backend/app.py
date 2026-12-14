@@ -771,6 +771,7 @@ def mend_loom(
     }
 
 
+ASKABLE = ("available", "accepted")
 TRUST_BANDS = ((85, 8), (70, 4), (50, 0), (0, -3))
 
 
@@ -832,12 +833,47 @@ def commission() -> Result:
             "weights": [2 if trait in visitor["critical"] else 1 for trait in TRAIT_ORDER],
             "required": visitor["required"],
             "forbidden": visitor["forbidden"],
-            "canAsk": daytime and letter["status"] in ("available", "accepted"),
+            "canAsk": daytime and letter["status"] in ASKABLE,
             "canAccept": daytime and letter["status"] == "available" and places_left(letters) > 0,
             "dream": dream,
             "projectedPayout": payout,
             "trustDelta": trust_delta,
         }
+
+
+@trick.handler("ask_clue")
+def ask_clue() -> Result:
+    request_id = trick.payload("request_id")
+    revision = trick.payload("revision", int)
+    order = trick.payload("order")
+    return commit_event("ask_clue", request_id, revision, {"order": order}, reveal_clue)
+
+
+def reveal_clue(
+    conn: sqlite3.Connection, profile: sqlite3.Row, fields: dict[str, Any]
+) -> dict[str, object]:
+    if profile["phase"] == "night":
+        raise Fail("You cannot do that in this part of the day.")
+    run, order = profile["current_run"], fields["order"]
+    commission = conn.execute(
+        "SELECT visitor, status FROM commissions WHERE run=? AND id=?", (run, order)
+    ).fetchone()
+    if commission is None:
+        raise Fail("That Commission is unavailable.")
+    if commission["status"] not in ASKABLE:
+        raise Fail("That step is already complete or unavailable.")
+    conn.execute(
+        "UPDATE visitors SET clue_known=1 WHERE run=? AND visitor=?", (run, commission["visitor"])
+    )
+    current = resume(conn, run)
+    letters = current["letters"]
+    if not isinstance(letters, list):
+        raise Fail(GENERIC_ERROR)
+    return {
+        "summary": current["summary"],
+        "changes": {"gold": 0, "ap": 0, "stock": [], "discoveries": [], "trust": 0},
+        "letter": next(letter for letter in letters if letter["id"] == order),
+    }
 
 
 @trick.handler("decide")

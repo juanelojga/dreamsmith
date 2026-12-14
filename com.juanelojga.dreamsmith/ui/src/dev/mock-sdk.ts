@@ -9,6 +9,8 @@ import { visitors, fees } from '../../../backend/catalog-1.json';
 import { starterStock } from '../lib/starters';
 import { heading, publicPage, readable } from './book';
 import type {
+  AskClue,
+  AskClueReply,
   BookPage,
   CommissionReply,
   Decision,
@@ -26,7 +28,7 @@ import type {
 } from '../lib/api';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 
-type EventInput = Preferences | NewGame | RepairLoom | Decision;
+type EventInput = Preferences | NewGame | RepairLoom | AskClue | Decision;
 
 interface Db {
   count: number;
@@ -81,6 +83,7 @@ const common = {
 };
 const schemas = {
   repair_loom: common,
+  ask_clue: { ...common, order: 'text' } satisfies Record<keyof AskClue, string>,
   decide: { ...common, order: 'text', choice: 'text' } satisfies Record<keyof Decision, string>,
   new_game: { ...common, replace: 'true or false' } satisfies Record<keyof NewGame, string>,
   preferences: {
@@ -146,7 +149,35 @@ function applyEvent(current: WorkshopReply, payload: EventInput) {
   if ('replace' in payload) return startWorkshop(current, payload);
   if ('music' in payload) return savePreferences(current, payload);
   if ('choice' in payload) return decide(current, payload);
+  if ('order' in payload) return askClue(current, payload);
   return repairLoom(current, payload);
+}
+
+function askable(letter: Letter) {
+  return letter.status === 'available' || letter.status === 'accepted';
+}
+
+function askClue(current: WorkshopReply, { request_id, order }: AskClue) {
+  const { summary } = current;
+  if (summary?.status !== 'active') return reject('Start or continue a world first.');
+  if (!summary.repaired) return reject('That part of the Workshop is still locked.');
+  if (summary.phase === 'night') return reject('You cannot do that in this part of the day.');
+  const letter = current.letters.find((item) => item.id === order);
+  if (!letter) return reject('That Commission is unavailable.');
+  if (!askable(letter)) return reject('That step is already complete or unavailable.');
+  const { clue } = visitors[letter.visitor as keyof typeof visitors];
+  const result = {
+    ok: true,
+    request_id,
+    revision: current.revision + 1,
+    summary,
+    changes: { gold: 0, ap: 0, stock: [], discoveries: [], trust: 0 },
+    letter: { ...letter, clue, reply: null },
+  } satisfies AskClueReply;
+  const letters = current.letters.map((item) =>
+    item.visitor === letter.visitor ? { ...item, clue } : item,
+  );
+  return { ok: true as const, result, updated: { letters } };
 }
 
 function decide(current: WorkshopReply, { request_id, order, choice }: Decision) {
@@ -386,7 +417,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         weights: Array.from('SWNAIMT', (trait) => (visitor.critical.includes(trait) ? 2 : 1)),
         required: visitor.required,
         forbidden: visitor.forbidden,
-        canAsk: daytime && (letter.status === 'available' || letter.status === 'accepted'),
+        canAsk: daytime && askable(letter),
         canAccept: daytime && letter.status === 'available' && freePlaces(letters) > 0,
         dream,
         projectedPayout:
@@ -403,6 +434,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     preferences: (db, input) => commit(db, 'preferences', input),
     new_game: (db, input) => commit(db, 'new_game', input),
     repair_loom: (db, input) => commit(db, 'repair_loom', input),
+    ask_clue: (db, input) => commit(db, 'ask_clue', input),
     decide: (db, input) => commit(db, 'decide', input),
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },

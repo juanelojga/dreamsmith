@@ -463,6 +463,90 @@ it('rejects unreadable Commission dreams before displaying saved data', async ()
   localStorage.clear();
 });
 
+describe('Asking a visitor through the Mock SDK', () => {
+  const id = 'com.juanelojga.dreamsmith';
+  const sdk = Trick({ id });
+  const api = createApi(sdk);
+  const ask = { request_id: 'sky', revision: 2, order: '1ORI' };
+  afterEach(() => localStorage.clear());
+
+  it('saves the authored clue, repeats for free and replays the first receipt', async () => {
+    await api.newGame({ request_id: 'start', revision: 0, replace: false });
+    await api.repairLoom({ request_id: 'mend', revision: 1 });
+    const before = await api.workshop();
+    const letter = { ...orion.letter, clue: 'Let the sky hold still.' };
+    const result = {
+      ok: true,
+      request_id: 'sky',
+      revision: 3,
+      summary: mended.summary,
+      letter,
+      changes: { gold: 0, ap: 0, stock: [], discoveries: [], trust: 0 },
+    };
+    expect(await api.askClue(ask)).toEqual(result);
+    const reopened = createApi(Trick({ id }));
+    expect(await reopened.commission({ order: '1ORI' })).toEqual({ ...orion, letter, revision: 3 });
+    expect(await reopened.askClue({ ...ask, request_id: 'again', revision: 3 })).toEqual({
+      ...result,
+      request_id: 'again',
+      revision: 4,
+    });
+    expect(await reopened.askClue(ask)).toEqual(result);
+    expect(await api.receipt({ request_id: 'sky' })).toEqual({
+      ok: true,
+      revision: 4,
+      found: true,
+      event: 'ask_clue',
+      result,
+    });
+    await expect(api.askClue({ ...ask, order: '2ROW' })).rejects.toThrow(
+      'This request was already used for a different action.',
+    );
+    await expect(api.askClue({ ...ask, request_id: 'old' })).rejects.toThrow(
+      'The Workshop changed. Review it and try again.',
+    );
+    expect(await api.workshop()).toEqual({ ...before, letters: [letter], revision: 4 });
+  });
+
+  it('checks fields, Workshop, lock, phase, letter and status in order', async () => {
+    expect(await sdk.sendEvent('ask_clue', { ...ask, order: 1 })).toEqual({
+      ok: false,
+      error: 'order must be text.',
+    });
+    await expect(api.askClue({ ...ask, revision: 0 })).rejects.toThrow(
+      'Start or continue a world first.',
+    );
+    const workshop = structuredClone(resume);
+    const rejected = async (error: string, order = 'missing') => {
+      localStorage.setItem('mock-' + id, JSON.stringify({ count: 1, workshop }));
+      await expect(api.askClue({ ...ask, revision: 19, order })).rejects.toThrow(error);
+      expect((await api.receipt({ request_id: 'sky' })).found).toBe(false);
+    };
+    workshop.summary.repaired = false;
+    workshop.summary.phase = 'night';
+    await rejected('That part of the Workshop is still locked.');
+    workshop.summary.repaired = true;
+    await rejected('You cannot do that in this part of the day.');
+    workshop.summary.phase = 'afternoon';
+    await rejected('That Commission is unavailable.');
+    for (const status of ['expired', 'crafted']) {
+      workshop.letters[0].status = status;
+      await rejected('That step is already complete or unavailable.', '1ORI');
+    }
+  });
+
+  it('retains expired letters for status checks after saving preferences', async () => {
+    const workshop = structuredClone(resume);
+    workshop.letters[0].status = 'expired';
+    localStorage.setItem('mock-' + id, JSON.stringify({ count: 1, workshop }));
+    await api.preferences({ ...resume.settings, request_id: 'quiet', revision: 19 });
+    expect((await api.workshop()).letters).toEqual([]);
+    await expect(api.askClue({ ...ask, revision: 20 })).rejects.toThrow(
+      'That step is already complete or unavailable.',
+    );
+  });
+});
+
 describe('Commission decisions through the Mock SDK', () => {
   afterEach(() => localStorage.clear());
   const sdk = Trick({ id: 'com.juanelojga.dreamsmith' });

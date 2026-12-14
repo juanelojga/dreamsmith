@@ -27,6 +27,10 @@
       "schema": { "request_id": "string", "revision": "integer" },
       "handler": "scripts/run.sh"
     },
+    "ask_clue": {
+      "schema": { "request_id": "string", "revision": "integer", "order": "string" },
+      "handler": "scripts/run.sh"
+    },
     "decide": {
       "schema": {
         "request_id": "string",

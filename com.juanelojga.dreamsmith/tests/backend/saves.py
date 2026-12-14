@@ -14,6 +14,14 @@ ACCEPTED = json.loads((Path(__file__).parents[1] / "decide.json").read_text())
 MEND = {"request_id": "mend", "revision": 1}
 ORION = json.loads((Path(__file__).parents[1] / "commission.json").read_text())
 MENDED = json.loads((Path(__file__).parents[1] / "repair-loom.json").read_text())
+ASK = {"request_id": "sky", "revision": 2, "order": "1ORI"}
+ASKED = {
+    **MENDED,
+    "request_id": "sky",
+    "revision": 3,
+    "changes": {"gold": 0, "ap": 0, "stock": [], "discoveries": [], "trust": 0},
+    "letter": {**ORION["letter"], "clue": "Let the sky hold still."},
+}
 RESUME = json.loads((Path(__file__).parents[1] / "resume.json").read_text())
 QUIET = json.loads((Path(__file__).parents[1] / "preferences.json").read_text())
 PREFERENCES = {"request_id": "quiet", "revision": 0, **QUIET["settings"]}

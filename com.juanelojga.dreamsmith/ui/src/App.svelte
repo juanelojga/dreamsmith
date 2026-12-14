@@ -69,7 +69,7 @@
   let showRecovery = $derived.by(() => {
     const status = room.recovery;
     if (room.pendingPreferences || !status) return false;
-    if (status.phase !== 'confirmed') return true;
+    if (status.phase !== 'confirmed') return !reading || !room.terms;
     if (status.event !== decisionEvent) return !reading;
     return (
       status.result.summary?.run === summary?.run &&

@@ -8,6 +8,7 @@ interface PanaToastOptions {
 }
 
 interface Window {
+  PanaTable?: { attach(el: HTMLTableElement): void };
   PanaDrag?: {
     attach(options: import('./lib/design').PanaDragOptions & { root: HTMLElement }): {
       destroy(): void;

@@ -63,8 +63,8 @@
     if (opened && checkpoint?.scene === '02') void focusCheckpoint();
   }
 
-  let correspondence = $state(false);
-  let reading = $derived(inside && correspondence);
+  let correspondenceRun = $state<number | null>(null);
+  let reading = $derived(inside && correspondenceRun === summary?.run);
 
   interface Place {
     order?: string | null;
@@ -75,15 +75,24 @@
     expanded?: number[];
   }
 
+  // A chat update can retire a letter while its detail is open.
+  $effect(() => {
+    if (reading && !room.order && history.state?.order) {
+      history.replaceState({ selection: null, opened, order: null }, '');
+      document.querySelector<HTMLElement>('.workshop h1')?.focus();
+    }
+  });
+
   const disclosures = () =>
     Array.from(document.querySelectorAll<HTMLDetailsElement>('.workshop details'));
 
   async function show(place: Place) {
     opened = place.opened;
-    correspondence =
-      place.order !== undefined && place.opened === summary?.run && !!summary?.repaired;
-    const order =
-      correspondence && save?.letters.some((l) => l.id === place.order) ? place.order! : null;
+    correspondenceRun =
+      place.order !== undefined && place.opened === summary?.run && summary.repaired
+        ? place.opened
+        : null;
+    const order = reading && save?.letters.some((l) => l.id === place.order) ? place.order! : null;
     const readingLetter = room.inspect(order);
     if (place.selection === null && opened === summary?.run) dismissed = chapter;
     await Promise.all([room.readBook(place.selection), readingLetter]);
@@ -97,6 +106,7 @@
     const focus =
       document.getElementById(place.focus ?? '') ??
       document.getElementById('recipient') ??
+      document.querySelector<HTMLElement>('#commission [role=alert] button') ??
       document.querySelector<HTMLElement>('.workshop h1');
     focus?.focus({ preventScroll: true });
     if (window.scrollY !== (place.scroll ?? 0)) window.scrollTo(0, place.scroll ?? 0);

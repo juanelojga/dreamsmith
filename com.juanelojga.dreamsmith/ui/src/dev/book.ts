@@ -1,3 +1,4 @@
+import { validSlots, validDream } from './dream';
 import {
   visitors,
   domains,
@@ -51,11 +52,6 @@ export function publicPage(page: BookPage): BookPage {
   };
 }
 
-function sequence(slots: string) {
-  const items = slots.split(',');
-  return items.length === 5 && items.every((item) => Object.hasOwn(ingredients, item));
-}
-
 function validDay({
   day,
   opening,
@@ -86,15 +82,11 @@ function validHighlight({ bestDream, routes: visited }: BookPage) {
     const expected = Object.keys(routes);
     return visited.length === expected.length && expected.every((route) => visited.includes(route));
   }
-  const { id, visitor, slots, order, traits, recipe, day, match, payout } = bestDream;
   return (
     !visited.length &&
-    Object.hasOwn(visitors, visitor) &&
-    sequence(slots) &&
-    traits.length === 7 &&
-    traits.every(Number.isInteger) &&
-    typeof order === 'string' &&
-    [id, recipe, day, match, payout].every(Number.isInteger)
+    Object.hasOwn(visitors, bestDream.visitor) &&
+    validDream(bestDream) &&
+    Number.isInteger(bestDream.payout)
   );
 }
 
@@ -120,7 +112,7 @@ export function readable(page: BookPage) {
     page.replies.every((r) => authors[r.visitor]?.replies.includes(r.text)) &&
     page.details.every((detail) => typeof detail === 'string') &&
     page.discoveries.every((id) => Object.hasOwn(discoveries, id)) &&
-    page.recipes.every((recipe) => Number.isInteger(recipe.id) && sequence(recipe.slots)) &&
+    page.recipes.every((recipe) => Number.isInteger(recipe.id) && validSlots(recipe.slots)) &&
     Number.isInteger(page.closing) &&
     page.ledger.every(validDay) &&
     validForecast(page) &&

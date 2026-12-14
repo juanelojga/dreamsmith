@@ -598,6 +598,11 @@ def read_book_day(day: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any
     return {**{k: day[k] for k in amounts}, "lines": lines}
 
 
+def validate_recipe(sequence: str, catalog: dict[str, Any]) -> None:
+    slots = sequence.split(",")
+    require(len(slots) == LOOM_SOCKETS and set(slots) <= catalog["ingredients"].keys())
+
+
 def read_page(row: sqlite3.Row) -> dict[str, Any]:
     """Version 1 is a public record. Never merge arbitrary snapshot or story fields."""
     require(row["format_version"] == 1)
@@ -620,9 +625,8 @@ def read_page(row: sqlite3.Row) -> dict[str, Any]:
         require(all(type(dream[k]) is int for k in ("id", "recipe", "day", "match", "payout")))
         validate_vector(dream["traits"])
     for recipe in [*snapshot["recipes"], *([dream] if dream else [])]:
-        slots = recipe["slots"].split(",")
-        require(type(recipe["id"]) is int and len(slots) == LOOM_SOCKETS)
-        require(set(slots) <= catalog["ingredients"].keys())
+        require(type(recipe["id"]) is int)
+        validate_recipe(recipe["slots"], catalog)
     return {
         **{k: row[k] for k in ("id", "run", "cycle", "destiny", "emphasis")},
         **{k: snapshot[k] for k in ("illustration", "details", "discoveries", "closing", "routes")},
@@ -774,7 +778,9 @@ def projection(letter: dict[str, Any], match: int) -> tuple[int, int]:
     return (amount + 500) // 1000, min(100, max(0, trust + change)) - trust
 
 
-def read_dream(conn: sqlite3.Connection, run: int, order: str) -> dict[str, Any]:
+def read_dream(
+    conn: sqlite3.Connection, run: int, order: str, catalog: dict[str, Any]
+) -> dict[str, Any]:
     row = conn.execute(
         """SELECT d.id,d.commission AS "order",d.recipe,r.slots,d.day,d.traits,d.match
            FROM dreams d JOIN recipes r ON (r.run,r.id)=(d.run,d.recipe)
@@ -782,6 +788,7 @@ def read_dream(conn: sqlite3.Connection, run: int, order: str) -> dict[str, Any]
         (run, order),
     ).fetchone()
     require(row is not None)
+    validate_recipe(row["slots"], catalog)
     traits = json.loads(row["traits"])
     validate_vector(traits)
     return {**dict(row), "traits": traits}
@@ -804,7 +811,9 @@ def commission() -> Result:
             raise Fail("That Commission is unavailable.")
         visitor = catalog["visitors"][letter["visitor"]]
         daytime = world["phase"] != "night"
-        dream = read_dream(conn, world["id"], order) if letter["dream"] is not None else None
+        dream = (
+            read_dream(conn, world["id"], order, catalog) if letter["dream"] is not None else None
+        )
         payout = trust_delta = None
         if letter["status"] == "crafted" and dream:
             payout, trust_delta = projection(letter, dream["match"])

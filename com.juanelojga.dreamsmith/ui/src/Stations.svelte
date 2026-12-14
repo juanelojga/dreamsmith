@@ -54,6 +54,15 @@
   </h2>
   <ul class="pana-list pana-list--wrap pana-list--divided" role="list">
     {#each stations as [icon, title, detail] (title)}
+      {#snippet stationLabel()}
+        {#if save.settings.scale < 200}<span class="pana-list__start" aria-hidden="true">
+            <Icon name={icon} />
+          </span>{/if}
+        <span class="pana-list__content">
+          <span class="pana-list__title">{title}</span>
+          <span class="pana-list__description">{detail}</span>
+        </span>
+      {/snippet}
       {@const index = destinations.indexOf(title)}
       {@const key = save.settings.keys[index]}
       {#if title === 'Correspondence' && repaired}
@@ -64,14 +73,7 @@
             id="letters"
             onclick={openLetters}
           >
-            {#if save.settings.scale < 200}<span class="pana-list__start" aria-hidden="true">
-                <Icon name={icon} />
-              </span>{/if}
-            <span class="pana-list__content">
-              <span class="pana-list__title">{title}</span><span class="pana-list__description">
-                {detail}
-              </span>
-            </span>
+            {@render stationLabel()}
             <span class="pana-list__end" aria-hidden="true"><Icon name="arrow-right-01" /></span>
           </button>
         </li>
@@ -82,13 +84,7 @@
           tabindex="-1"
           aria-keyshortcuts={key}
         >
-          {#if save.settings.scale < 200}<span class="pana-list__start" aria-hidden="true">
-              <Icon name={icon} />
-            </span>{/if}
-          <span class="pana-list__content">
-            <span class="pana-list__title">{title}</span>
-            <span class="pana-list__description">{detail}</span>
-          </span>
+          {@render stationLabel()}
           {#if key}
             <span class="key-label" class:optional={!save.settings.labels}>
               <span class="pana-badge">{key}</span>

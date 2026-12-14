@@ -111,6 +111,11 @@ it('shows the saved Tree without enabling edits', async () => {
 
 // Provide the browser primitives missing in jsdom and run Pana’s own controls.
 beforeAll(async () => {
+  window.ResizeObserver = class {
+    observe() {}
+    disconnect() {}
+    unobserve() {}
+  };
   window.matchMedia = () =>
     ({
       matches: false,
@@ -125,7 +130,7 @@ beforeAll(async () => {
     this.dispatchEvent(new Event('close'));
   };
   const controls = import.meta.glob(
-    '../../../vendor/pana-design-system/design/components/{dialog,alertdialog,bottomsheet,slider,textinput,drag}/*.js',
+    '../../../vendor/pana-design-system/design/components/{dialog,alertdialog,bottomsheet,slider,textinput,drag,table}/*.js',
   );
   await Promise.all(Object.values(controls).map((load) => load()));
 });
@@ -489,7 +494,7 @@ it('opens Orion’s seal to read a Commission without asking or accepting', asyn
   expect(await screen.findByText('A peaceful voyage among stars')).toBeTruthy();
   expect(screen.getByText(/Routine · 70 G base · Due day 1/)).toBeTruthy();
   expect(screen.getByText('Stars')).toBeTruthy();
-  expect(screen.getByText('Serenity').parentElement?.textContent).toMatch(/90.*×2/);
+  expect(screen.getByText('Serenity').closest('tr')?.textContent).toMatch(/90.*×2/);
   expect(screen.queryByText(/Let the sky hold still/)).toBeNull();
   expect(screen.queryByRole('button', { name: /Ask|Accept|Decline/ })).toBeNull();
   await fireEvent.click(screen.getByRole('button', { name: 'Later' }));
@@ -558,14 +563,17 @@ it('compares a crafted Commission at night and shows the earned reply only after
       JSON.stringify({ workshop, count: 1, dreams: [{ run: 2, ...weave.dream }] }),
     );
   seedNight(night);
+  const before = await createApi(Trick({ id })).workshop();
+  expect(before.letters[0].reply).toBeNull();
   open();
   await fireEvent.click(await screen.findByRole('button', { name: /Correspondence/ }));
   await fireEvent.click(screen.getByRole('button', { name: /Orion/ }));
   expect(await screen.findByText('92% match')).toBeTruthy();
+  expect(screen.getByRole('table', { name: 'Target and woven traits' })).toBeTruthy();
   expect(screen.getByText(/Projected payout · 99 G/)).toBeTruthy();
   expect(screen.getByText(/Trust · 0 → 8 .\+8./)).toBeTruthy();
   expect(screen.getByText(/Forgotten Melody → Moonlight Fragment/)).toBeTruthy();
-  expect(screen.getByText('Serenity').parentElement?.textContent).toMatch(/90.*99.*×2/);
+  expect(screen.getByText('Serenity').closest('tr')?.textContent).toMatch(/90.*99.*×2/);
   expect(screen.queryByText('Hidden until dawn')).toBeNull();
   expect(screen.queryByText('Meet Orion')).toBeNull();
   seedNight({
@@ -594,11 +602,42 @@ it('retries a failed Commission read and shows the accepted lesson’s next sock
   localStorage.setItem('mockMode', 'error');
   await fireEvent.click(screen.getByRole('button', { name: 'Open Orion’s seal' }));
   expect((await screen.findByRole('alert')).textContent).toContain('Check your connection');
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Try again' })),
+  );
   localStorage.removeItem('mockMode');
   await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
   expect(await screen.findByText(/Let the sky hold still/)).toBeTruthy();
+  await waitFor(() => expect(document.activeElement?.id).toBe('recipient'));
   expect(screen.getByText('Next socket · Narrative')).toBeTruthy();
   expect(
     screen.getByText(/Forgotten Melody → Moonlight Fragment → Bottled Laughter → Ocean Whisper/),
   ).toBeTruthy();
+});
+
+it('leaves Correspondence behind when a replacement Workshop starts in chat', async () => {
+  save(resume, 1);
+  open();
+  await fireEvent.click(await screen.findByRole('button', { name: /Correspondence/ }));
+  await fireEvent.click(screen.getByRole('button', { name: /Orion/ }));
+  await screen.findByText('Serenity');
+  const api = createApi(Trick({ id }));
+  await api.newGame({ request_id: 'fresh', revision: resume.revision, replace: true });
+  changed();
+  await fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
+  expect(screen.getByRole('button', { name: 'Shuttle' })).toBeTruthy();
+  expect(screen.queryByText('Serenity')).toBeNull();
+});
+
+it('returns to the letter list when a selected Commission closes elsewhere', async () => {
+  save(resume, 1);
+  open();
+  await fireEvent.click(await screen.findByRole('button', { name: /Correspondence/ }));
+  await fireEvent.click(screen.getByRole('button', { name: /Orion/ }));
+  await screen.findByText('Serenity');
+  save({ ...resume, revision: 20, letters: [] }, 1);
+  changed();
+  await screen.findByText('No letters today');
+  expect(history.state.order).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Correspondence' }));
 });

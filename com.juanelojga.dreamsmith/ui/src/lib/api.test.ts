@@ -446,3 +446,18 @@ it('projects a crafted Commission without disclosing its queued reply or an olde
   });
   localStorage.clear();
 });
+
+it('rejects unreadable Commission dreams before displaying saved data', async () => {
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  const workshop = { ...resume, letters: [weave.letter] };
+  for (const invalid of [{ slots: 'MEL,MOO,LAU,UNKNOWN,PEA' }, { traits: [12] }]) {
+    localStorage.setItem(
+      'mock-' + api.trickId,
+      JSON.stringify({ workshop, count: 1, dreams: [{ run: 2, ...weave.dream, ...invalid }] }),
+    );
+    await expect(api.commission({ order: '1ORI' })).rejects.toThrow(
+      'Something went wrong. Try again.',
+    );
+  }
+  localStorage.clear();
+});

@@ -783,3 +783,33 @@ class CommissionTest(unittest.TestCase):
         self.assertEqual(
             self.inspect("1ORI"), {"ok": False, "error": "Start or continue a world first."}
         )
+
+    def test_invalid_weave_is_retryable_without_disclosing_invalid_slots(self) -> None:
+        self.seed("""
+            UPDATE commissions SET status='crafted';
+            INSERT INTO recipes VALUES (1,1,'MEL,MOO,LAU,UNKNOWN,PEA',0);
+            INSERT INTO dreams VALUES (7,1,'1ORI',1,'[99,45,52,35,27,10,100]',92,1);
+        """)
+        for _ in range(2):
+            self.assertEqual(
+                self.inspect("1ORI"), {"ok": False, "error": "Something went wrong. Try again."}
+            )
+
+    def test_closed_offers_and_mixed_counter(self) -> None:
+        self.seed("""
+            UPDATE worlds SET day=2;
+            UPDATE commissions SET status='crafted',late=1;
+            INSERT INTO recipes VALUES (1,1,'MEL,MOO,LAU,OCE,PEA',0);
+            INSERT INTO dreams VALUES (7,1,'1ORI',1,'[99,45,52,35,27,10,100]',92,1);
+            INSERT INTO commissions(run,id,visitor,due_day,status,late) VALUES
+              (1,'2CLK','CLK',2,'declined',0),(1,'2CAR','CAR',2,'expired',0),
+              (1,'2DRE','DRE',2,'accepted',0),(1,'2ELA','ELA',2,'accepted',0),
+              (1,'2ROW','ROW',2,'available',0);
+        """)
+        for order in ("2CLK", "2CAR"):
+            self.assertEqual(
+                self.inspect(order), {"ok": False, "error": "That Commission is unavailable."}
+            )
+        self.assertFalse(self.inspect("2ROW")["canAccept"])
+        self.assertTrue(self.inspect("2ROW")["canAsk"])
+        self.assertEqual(self.inspect("1ORI")["projectedPayout"], 89)

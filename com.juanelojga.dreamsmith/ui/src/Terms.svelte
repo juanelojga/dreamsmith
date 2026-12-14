@@ -1,5 +1,6 @@
 <script lang="ts">
   import { visitors, ingredients } from '../../backend/catalog-1.json';
+  import { pana } from './lib/design';
   import LetterArt from './LetterArt.svelte';
   import Icon from './lib/Icon.svelte';
   import type { CommissionReply, WorkshopReply } from './lib/api';
@@ -14,6 +15,8 @@
       .map((id) => jars[id].name)
       .join(' → ');
   const tiers = { R: 'Routine', P: 'Personal', L: 'Luxury', X: 'Experimental' };
+  let width = $state(0);
+  let comparison = $derived(terms.dream ? 'Target and woven traits' : 'Target traits');
   const traits = [
     'Serenity',
     'Wonder',
@@ -118,24 +121,59 @@
         </div>
       </details>
     {/if}
-    <div>
-      <h3>{terms.dream ? 'Target and woven traits' : 'Target traits'}</h3>
+    <div bind:clientWidth={width}>
+      <h3>{comparison}</h3>
       <p>Critical traits count twice.</p>
-      <div class="traits" class:woven={!!terms.dream}>
-        <div class="trait guide">
-          <span>Trait</span><span>Target</span>{#if terms.dream}<span>Woven</span>{/if}<span>
-            Weight
-          </span>
-        </div>
+      {#if width && width < 305}
         {#each traits as trait, i (trait)}
-          <div class="trait" class:critical={terms.weights[i] === 2}>
-            <span>{trait}</span>
-            <span><small>Target </small>{terms.target[i]}</span>
-            {#if terms.dream}<span><small>Woven </small>{terms.dream.traits[i]}</span>{/if}
-            <span><small>Weight </small>×{terms.weights[i]}</span>
+          <div class="stack" class:critical={terms.weights[i] === 2}>
+            <strong>{trait}</strong>
+            <p>
+              Target {terms.target[i]}{#if terms.dream}
+                · Woven {terms.dream.traits[i]}{/if} · Weight ×{terms.weights[i]}
+            </p>
           </div>
         {/each}
-      </div>
+      {:else}
+        {#key !!terms.dream}
+          <div class="pana-table-scroll">
+            <table
+              class="pana-table pana-table--compact"
+              aria-label={comparison}
+              data-pana-table
+              use:pana={['PanaTable']}
+            >
+              <thead>
+                <tr>
+                  <th scope="col" data-key="trait" data-width="1fr" data-min-width="100">Trait</th>
+                  <th scope="col" data-key="target" data-width="66px" data-align="end">Target</th>
+                  {#if terms.dream}<th
+                      scope="col"
+                      data-key="woven"
+                      data-width="68px"
+                      data-align="end"
+                    >
+                      Woven
+                    </th>{/if}
+                  <th scope="col" data-key="weight" data-width="71px" data-align="end">Weight</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each traits as trait, i (trait)}
+                  <tr data-key={trait}>
+                    <td><span class:critical={terms.weights[i] === 2}>{trait}</span></td>
+                    <td data-align="end">{terms.target[i]}</td>
+                    {#if terms.dream}<td data-align="end">{terms.dream.traits[i]}</td>{/if}
+                    <td data-align="end">
+                      <span class:critical={terms.weights[i] === 2}>×{terms.weights[i]}</span>
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/key}
+      {/if}
     </div>
   </div>
 </div>
@@ -143,7 +181,8 @@
 <style>
   .sheet {
     grid-template-columns: minmax(0, 1fr);
-    container-type: inline-size;
+    display: grid;
+    gap: var(--pana-space-3);
   }
   .sheet h2 {
     display: flex;
@@ -173,61 +212,14 @@
   .places .filled {
     background: currentColor;
   }
-  .sheet {
-    display: grid;
-    gap: var(--pana-space-3);
-  }
+
   .request {
     font-family: var(--pana-font-family-serif);
     font-size: var(--pana-font-size-title);
   }
-  .trait {
-    display: grid;
-    grid-template-columns: subgrid;
-    grid-column: 1/-1;
-    gap: var(--pana-space-1);
-    padding-block: var(--pana-space-1);
-    font-variant-numeric: tabular-nums;
-  }
-  .trait span:not(:first-child) {
-    text-align: right;
-  }
-  .traits {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) repeat(2, 4rem);
-  }
-  .woven {
-    grid-template-columns: minmax(0, 1fr) repeat(3, 4rem);
-  }
-  .trait small {
-    display: none;
-  }
-  .trait:not(.guide) {
-    border-top: 1px solid var(--pana-color-border-subtle);
-  }
-  @container (max-width: 295px) {
-    .traits {
-      display: block;
-    }
-    .trait {
-      display: flex;
-      flex-wrap: wrap;
-      column-gap: var(--pana-space-3);
-    }
-    .trait span:first-child {
-      width: 100%;
-    }
-    .trait small {
-      display: inline;
-      color: var(--pana-color-text-secondary);
-    }
-    .guide {
-      display: none;
-    }
-  }
-  .guide {
-    color: var(--pana-color-text-secondary);
-    font-size: var(--pana-font-size-secondary);
+  .stack {
+    border-top: 1px solid var(--pana-color-border);
+    padding-block: var(--pana-space-2);
   }
   .dream {
     display: grid;

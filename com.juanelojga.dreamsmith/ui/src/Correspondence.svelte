@@ -3,6 +3,9 @@
   import type { WorkshopReply } from './lib/api';
   import type { Workshop } from './lib/workshop.svelte';
   import ReadError from './ReadError.svelte';
+  import { tick } from 'svelte';
+  import Icon from './lib/Icon.svelte';
+  import { freePlaces } from './lib/counter';
   import Seal from './Seal.svelte';
   import Somnara from './Somnara.svelte';
   import Terms from './Terms.svelte';
@@ -17,9 +20,14 @@
     mail: (order: string | null) => void;
     leave: () => void;
   } = $props();
-  let free = $derived(
-    3 - save.letters.filter((l) => l.status === 'accepted' || l.status === 'crafted').length,
-  );
+  let free = $derived(freePlaces(save.letters));
+  async function retry() {
+    const selected = room.order;
+    await room.inspect(selected);
+    await tick();
+    if (selected === room.order) document.getElementById('recipient')?.focus();
+  }
+
   const names: Record<string, { name: string }> = visitors;
 </script>
 
@@ -59,6 +67,9 @@
       </ul>
     {:else}
       <div class="pana-empty-state">
+        <div class="pana-empty-state__icon" aria-hidden="true">
+          <Icon name="mail-01" class="pana-icon pana-icon--lg pana-icon--secondary" />
+        </div>
         <div class="pana-empty-state__text">
           <h2 class="pana-empty-state__title">No letters today</h2>
           <p class="pana-empty-state__description">
@@ -69,13 +80,13 @@
     {/if}
   </section>
   {#if room.order}
-    <section aria-label="Commission">
+    <section id="commission" aria-label="Commission">
       {#if room.letterError}
         <ReadError
           title="Letter unavailable"
           error={room.letterError}
           loading={room.letterLoading}
-          retry={() => room.inspect(room.order)}
+          {retry}
           label="Try again"
         />
       {/if}

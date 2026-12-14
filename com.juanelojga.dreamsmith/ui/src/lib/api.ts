@@ -80,6 +80,13 @@ export interface BookPage extends Celebration {
     overhead: number;
     waived: number;
     closing: number;
+    lines: {
+      kind: string;
+      source: string;
+      gold: number;
+      ap: number;
+      stock: { item: string; quantity: number }[];
+    }[];
   }[];
   closing: number;
   forecast: {

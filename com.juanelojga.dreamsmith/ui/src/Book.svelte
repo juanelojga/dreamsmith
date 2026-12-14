@@ -51,7 +51,7 @@
         {/each}
         {#if !morning && closing}
           <div class="pana-card pana-card--transparent">
-            <h3>Closing letter · {people[closing.visitor].name}</h3>
+            <h3 class="pana-card__title">Closing letter · {people[closing.visitor].name}</h3>
             <p>{closing.text}</p>
           </div>
         {/if}
@@ -70,11 +70,15 @@
               onclick={() => navigate(item.id)}
             >
               <span class="pana-list__content">
-                <span class="pana-list__title">{item.destiny} · Cycle {item.cycle}</span>
+                <span class="pana-list__title">
+                  {domains[item.destiny]?.line ? item.destiny : 'Unknown destiny'} · Cycle {item.cycle}
+                </span>
                 <span class="pana-list__description">
                   Workshop {item.run} · {item.emphasis} emphasis
                 </span>
-                <span class="pana-list__description">{domains[item.destiny].line}</span>
+                <span class="pana-list__description">
+                  {domains[item.destiny]?.line ?? 'Open this page to retry.'}
+                </span>
               </span>
               <span class="pana-list__end" aria-hidden="true"><Icon name="arrow-right-01" /></span>
             </button>
@@ -87,8 +91,7 @@
       <div class="pana-empty-state__text">
         <h2 class="pana-empty-state__title">No celebrations yet</h2>
         <p class="pana-empty-state__description">
-          Each Midnight celebration adds a page. Return to the Workshop or ask Pana “Where did I
-          leave off?”
+          Return to the Workshop to reach Midnight or ask Pana “Where did I leave off?”
         </p>
       </div>
     </div>

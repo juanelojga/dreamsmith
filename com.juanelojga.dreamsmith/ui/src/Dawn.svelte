@@ -40,7 +40,7 @@
 <svg role="img" aria-label={domains[illustration].line} viewBox="0 0 480 262">
   <defs>
     <linearGradient id="morning" x2="0" y2="1">
-      <stop stop-color="#373064" /><stop offset=".42" stop-color="#ca8195" /><stop
+      <stop stop-color="var(--dawn-sky)" /><stop offset=".42" stop-color="var(--dawn-cloud)" /><stop
         offset=".68"
         stop-color="#ffd08b"
       /><stop offset="1" stop-color="#7469a4" />
@@ -192,7 +192,13 @@
 {/if}
 
 <style>
+  :global(:root[data-theme='dark']) svg {
+    --dawn-sky: #151937;
+    --dawn-cloud: #865789;
+  }
   svg {
+    --dawn-sky: #373064;
+    --dawn-cloud: #ca8195;
     width: 100%;
     border-radius: var(--pana-radius-element);
   }

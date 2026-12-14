@@ -124,3 +124,21 @@ it('keeps private fields out of the mock Book and rejects non-authored replies',
     localStorage.clear();
   }
 });
+
+it('rejects malformed frozen records like the host', async () => {
+  const key = 'mock-com.juanelojga.dreamsmith';
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  const page = book[1];
+  try {
+    for (const patch of [
+      { destiny: 'Lost' },
+      { forecast: { ...page.forecast, leader: 'Harmony' } },
+      { routes: ['sea'] },
+    ]) {
+      localStorage.setItem(key, JSON.stringify({ count: 1, book: [{ ...page, ...patch }] }));
+      await expect(api.book({ entry: '4' })).rejects.toThrow('Something went wrong. Try again.');
+    }
+  } finally {
+    localStorage.clear();
+  }
+});

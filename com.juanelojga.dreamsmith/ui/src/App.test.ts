@@ -123,6 +123,8 @@ it('reads both kinds of celebration and continues the current Workshop', async (
   expect(await screen.findByText('Sleeping Sea')).toBeTruthy();
   expect(screen.getByText('Library of Unwritten Books')).toBeTruthy();
   expect(screen.queryByText(/Best dream/)).toBeNull();
+  await fireEvent.click(screen.getByText('Cycle ledger'));
+  expect(screen.getByText(/Gather.*Sleeping Sea.*-2 AP.*Ocean Whisper/)).toBeTruthy();
   await fireEvent.click(screen.getByRole('button', { name: 'All celebrations' }));
   await fireEvent.click(await screen.findByRole('button', { name: /Harmony.*Cycle 1/ }));
   expect(await screen.findByText(/788 G.*closing gold/)).toBeTruthy();
@@ -159,4 +161,24 @@ it('resumes the current celebration at dawn and opens its page', async () => {
   await fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
   expect(screen.getByRole('heading', { name: 'Workshop stations' })).toBeTruthy();
   expect(screen.queryByText('Morning after Midnight')).toBeNull();
+});
+
+it('keeps the other pages accessible when one destiny is unreadable', async () => {
+  localStorage.setItem(
+    'mock-' + id,
+    JSON.stringify({
+      count: 1,
+      workshop: resume,
+      book: [book[0], { ...book[1], destiny: 'Lost' }],
+    }),
+  );
+  open();
+  await fireEvent.click(await screen.findByRole('button', { name: 'Book of Years' }));
+  await fireEvent.click(await screen.findByRole('button', { name: /Unknown destiny/ }));
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'Something went wrong. Try again.',
+  );
+  await fireEvent.click(screen.getByRole('button', { name: 'All celebrations' }));
+  await fireEvent.click(await screen.findByRole('button', { name: /Harmony.*Cycle 1/ }));
+  expect(await screen.findByText(/788 G.*closing gold/)).toBeTruthy();
 });

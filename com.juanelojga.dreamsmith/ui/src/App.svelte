@@ -21,10 +21,11 @@
   let checkpoint = $derived(draft?.scene === '29' || draft?.scene === '30' ? null : draft);
   let opened = $state<number | null>(null);
   let inside = $derived(summary && opened === summary.run);
-  let dismissed = $state<number | null>(null);
+  let chapter = $derived(summary ? [summary.run, summary.cycle, draft?.scene].join('/') : '');
+  let dismissed = $state('');
 
   function resume(run: number) {
-    if (!inside && dismissed !== run) {
+    if (!inside && dismissed !== chapter) {
       if (draft?.scene === '29') return navigate('morning');
       if (draft?.scene === '30') return navigate(0);
     }
@@ -36,14 +37,22 @@
     opened: number | null;
     focus?: string;
     scroll?: number;
+    expanded?: number[];
   }
+
+  const disclosures = () =>
+    Array.from(document.querySelectorAll<HTMLDetailsElement>('.workshop details'));
 
   async function show(place: Place) {
     opened = place.opened;
-    if (place.selection === null && opened !== null) dismissed = opened;
+    if (place.selection === null && opened === summary?.run) dismissed = chapter;
     await room.readBook(place.selection);
     await tick();
     if (room.selection !== place.selection) return;
+    if (place.expanded) {
+      const sections = disclosures();
+      for (const index of place.expanded) if (sections[index]) sections[index].open = true;
+    }
     const focus =
       document.getElementById(place.focus ?? '') ??
       document.querySelector<HTMLElement>('.workshop h1');
@@ -58,6 +67,7 @@
         opened,
         focus: document.activeElement?.id,
         scroll: window.scrollY,
+        expanded: disclosures().flatMap((section, index) => (section.open ? [index] : [])),
       },
       '',
     );

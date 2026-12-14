@@ -24,6 +24,7 @@
       .split(',')
       .map((id) => names[id].name)
       .join(' · ');
+  const signed = new Intl.NumberFormat('en', { signDisplay: 'exceptZero' });
   const score = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
   let dream = $derived(page.bestDream);
   let forecast = $derived(page.forecast);
@@ -93,6 +94,18 @@
         Revenue {day.revenue} G · Purchases {day.purchases} G · Overhead {day.overhead} G · Waived {day.waived}
         G
       </p>
+      {#each day.lines as line, i (i)}
+        <p>
+          {line.kind} · {names[line.source]?.name ?? line.source}
+          {#if line.gold}
+            · {signed.format(line.gold)} G{/if}
+          {#if line.ap}
+            · {signed.format(line.ap)} AP{/if}
+          {#each line.stock as delta (delta.item)}
+            · {signed.format(delta.quantity)} {names[delta.item].name}
+          {/each}
+        </p>
+      {/each}
     </div>
   {/each}
 {/snippet}

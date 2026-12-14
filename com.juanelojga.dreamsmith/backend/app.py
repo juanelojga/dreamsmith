@@ -467,6 +467,21 @@ def read_forecast(data: dict[str, Any], destiny: str) -> dict[str, Any]:
     return forecast
 
 
+def read_book_day(day: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]:
+    amounts = ("day", "opening", "revenue", "purchases", "overhead", "waived", "closing")
+    require(all(type(day[k]) is int for k in amounts))
+    lines = []
+    for line in day["lines"]:
+        require(all(isinstance(line[k], str) for k in ("kind", "source")))
+        require(type(line["gold"]) is int and type(line["ap"]) is int)
+        stock = []
+        for delta in line["stock"]:
+            require(delta["item"] in catalog["ingredients"] and type(delta["quantity"]) is int)
+            stock.append({"item": delta["item"], "quantity": delta["quantity"]})
+        lines.append({**{k: line[k] for k in ("kind", "source", "gold", "ap")}, "stock": stock})
+    return {**{k: day[k] for k in amounts}, "lines": lines}
+
+
 def read_page(row: sqlite3.Row) -> dict[str, Any]:
     """Version 1 is a public record. Never merge arbitrary snapshot or story fields."""
     require(row["format_version"] == 1)
@@ -492,14 +507,12 @@ def read_page(row: sqlite3.Row) -> dict[str, Any]:
         slots = recipe["slots"].split(",")
         require(type(recipe["id"]) is int and len(slots) == LOOM_SOCKETS)
         require(set(slots) <= catalog["ingredients"].keys())
-    amounts = ("day", "opening", "revenue", "purchases", "overhead", "waived", "closing")
-    require(all(type(day[k]) is int for day in snapshot["ledger"] for k in amounts))
     return {
         **{k: row[k] for k in ("id", "run", "cycle", "destiny", "emphasis")},
         **{k: snapshot[k] for k in ("illustration", "details", "discoveries", "closing", "routes")},
         "replies": [{"visitor": r["visitor"], "text": r["text"]} for r in snapshot["replies"]],
         "recipes": [{"id": r["id"], "slots": r["slots"]} for r in snapshot["recipes"]],
-        "ledger": [{k: day[k] for k in amounts} for day in snapshot["ledger"]],
+        "ledger": [read_book_day(day, catalog) for day in snapshot["ledger"]],
         "forecast": read_forecast(snapshot["forecast"], row["destiny"]),
         "bestDream": None
         if dream is None

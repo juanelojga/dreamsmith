@@ -973,7 +973,9 @@ it('retries a failed preview, compares Pearl before placing it and keeps the dra
   await inspect('Try again');
   expect((await screen.findByRole('alert')).textContent).toContain('Stability 19');
   await inspect(/^Landscape/);
+  vi.mocked(api.preview).mockRejectedValueOnce(new Error('offline'));
   await inspect('Try Pearl');
+  await inspect('Try again');
   const place = await screen.findByRole('button', { name: 'Place Silent Pearl' });
   expect(screen.getByRole('button', { name: /Landscape.*Midnight Orchid/ })).toBeTruthy();
   await fireEvent.click(place);

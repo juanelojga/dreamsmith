@@ -66,7 +66,7 @@
   };
 
   function reset() {
-    if (loom.trial || (loom.loading && loom.result)) loom.close();
+    if (loom.result) loom.close();
     swapping = false;
     active = -1;
   }
@@ -184,7 +184,9 @@
     </div>
     {#if origin}
       <div class="actions">
-        <div class="handle" data-jar={origin} aria-hidden="true"><Jar item={jars[origin]} /></div>
+        <div class="pana-drag-item" data-jar={origin} aria-hidden="true">
+          <Jar item={jars[origin]} />
+        </div>
         <p role="status">{layers[next] ?? 'All sockets filled'} · {names[origin]} selected</p>
         <p>Drag the jar or choose a socket to place it.</p>
         <button type="button" class="pana-button pana-button--secondary" onclick={cancel}>
@@ -365,7 +367,7 @@
         title="Preview unavailable"
         error={loom.error}
         loading={loom.loading}
-        retry={() => loom.compare()}
+        retry={() => loom.retry()}
         label="Try again"
       />
     {/if}
@@ -422,11 +424,6 @@
   li {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-  }
-  .handle {
-    cursor: grab;
-    touch-action: none;
-    user-select: none;
   }
   .ring {
     display: grid;

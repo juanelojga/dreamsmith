@@ -16,6 +16,7 @@ export class Loom {
   loading = $state(false);
   error = $state('');
   private request = 0;
+  private candidate?: string;
   private revision: number;
 
   constructor(
@@ -46,6 +47,8 @@ export class Loom {
 
   close() {
     this.request++;
+    this.candidate = undefined;
+    this.error = '';
     this.trial = null;
     this.loading = false;
   }
@@ -58,7 +61,12 @@ export class Loom {
     return this.compare();
   }
 
+  retry() {
+    return this.compare(this.candidate);
+  }
+
   async compare(candidate?: string) {
+    this.candidate = candidate;
     const request = ++this.request;
     const { order, slots, revision } = this;
     this.error = '';

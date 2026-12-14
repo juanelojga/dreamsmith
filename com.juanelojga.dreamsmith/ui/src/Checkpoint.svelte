@@ -1,9 +1,13 @@
 <script lang="ts">
   import { starterStock } from './lib/starters';
-  import type { Draft, Letter } from './lib/api';
+  import type { Draft, WorkshopReply } from './lib/api';
+  import type { Workshop } from './lib/workshop.svelte';
+  import FirstMorning from './FirstMorning.svelte';
   import { ingredients, visitors, scenes, routes } from '../../backend/catalog-1.json';
 
-  let { draft, letters }: { draft: Draft | null; letters: Letter[] } = $props();
+  let { draft, save, room }: { draft: Draft | null; save: WorkshopReply; room: Workshop } =
+    $props();
+  let letters = $derived(save.letters);
   const jars: Record<string, { name: string }> = ingredients;
   const names: Record<string, { name: string }> = visitors;
   const destinations: Record<string, { title: string }> = scenes;
@@ -35,6 +39,9 @@
 {#if draft}
   <h2 tabindex="-1">{destinations[draft.scene]?.title ?? 'Workshop'}</h2>
   {#if draft.scene === '02'}
+    <FirstMorning {room} {save} />
+  {/if}
+  {#if draft.scene === '02' && !save.summary?.repaired}
     <article>
       <h3>Starter jars</h3>
       <ul class="jars">

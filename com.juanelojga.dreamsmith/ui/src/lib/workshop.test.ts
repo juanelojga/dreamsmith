@@ -229,3 +229,29 @@ it('cannot reopen the retired draft if the first read after replacement fails', 
   expect(room.view?.workshop.summary?.run).toBe(3);
   expect(room.spendingFrozen).toBe(false);
 });
+
+it('freezes repeat repairs and restores a lost confirmation from the original receipt', async () => {
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  await api.newGame({ request_id: 'first', revision: 0, replace: false });
+  const room = new Workshop(api);
+  await room.refresh();
+  const reviewed = room.view!.workshop;
+  const send = api.repairLoom;
+  const attempts = vi.spyOn(api, 'repairLoom').mockImplementationOnce(async (fields) => {
+    await send(fields);
+    throw new Error('Lost reply');
+  });
+  const pending = room.repairLoom(reviewed);
+  expect(room.spendingFrozen).toBe(true);
+  await room.repairLoom(reviewed);
+  await pending;
+  expect(room.recovery).toMatchObject({
+    phase: 'confirmed',
+    recovered: true,
+    result: { letter: { id: '1ORI' } },
+  });
+  expect(room.view?.workshop.summary?.repaired).toBe(true);
+  expect(room.spendingFrozen).toBe(false);
+  await room.repairLoom(reviewed);
+  expect(attempts).toHaveBeenCalledExactlyOnceWith({ request_id: expect.any(String), revision: 1 });
+});

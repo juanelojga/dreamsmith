@@ -3,6 +3,7 @@
 //
 // In the browser console:
 //   localStorage.mockMode = 'empty' | 'error' | 'slow' | 'unreadable' | ''   then reload
+import { visitors, fees } from '../../../backend/catalog-1.json';
 import { starterStock } from '../lib/starters';
 import { heading, publicPage, readable } from './book';
 import type {
@@ -12,6 +13,8 @@ import type {
   NewGameReply,
   Preferences,
   PreferencesReply,
+  RepairLoom,
+  RepairLoomReply,
   WorkshopReply,
 } from '../lib/api';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
@@ -24,7 +27,7 @@ interface Db {
     string,
     {
       event: string;
-      input?: Preferences | NewGame;
+      input?: Preferences | NewGame | RepairLoom;
       result: EventResult & Record<string, unknown>;
     }
   >;
@@ -61,6 +64,7 @@ const common = {
   revision: 'a whole number',
 };
 const schemas = {
+  repair_loom: common,
   new_game: { ...common, replace: 'true or false' } satisfies Record<keyof NewGame, string>,
   preferences: {
     ...common,
@@ -91,7 +95,7 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
       return reject(`${key} must be ${type}.`);
   }
   const payload = Object.fromEntries(Object.keys(fields).map((key) => [key, input[key]])) as
-    Preferences | NewGame;
+    Preferences | NewGame | RepairLoom;
   const { request_id, revision } = payload;
   if (blank.test(request_id)) return reject('A request ID is required.');
   const receipt =
@@ -108,23 +112,15 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
   const current = workshop(db);
   if (current.revision !== revision)
     return reject('The Workshop changed. Review it and try again.');
-  const result =
-    'replace' in payload ? startWorkshop(current, payload) : savePreferences(current, payload);
-  if (!result.ok) return result;
-  db.workshop =
-    'run' in result
-      ? {
-          ...current,
-          revision: result.revision,
-          summary: result.summary,
-          draft: result.draft,
-          influence: [0, 0, 0, 0, 0, 0],
-          letters: [],
-          unlocks: [],
-          townSequence: 0,
-          nextStep: 'Mend the Loom.',
-        }
-      : { ...current, revision: result.revision, settings: result.settings };
+  const outcome =
+    'replace' in payload
+      ? startWorkshop(current, payload)
+      : 'music' in payload
+        ? savePreferences(current, payload)
+        : repairLoom(current, payload);
+  if (!outcome.ok) return outcome;
+  const { result, updated } = outcome;
+  db.workshop = { ...current, ...updated, revision: result.revision, summary: result.summary };
   db.receipts = {
     ...db.receipts,
     [request_id]: { event, input: payload, result: { ...result } },
@@ -132,10 +128,50 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
   return result;
 }
 
+function repairLoom(current: WorkshopReply, { request_id }: RepairLoom) {
+  const { summary } = current;
+  if (!summary) return reject('Start or continue a world first.');
+  if (summary.phase !== 'morning') return reject('You cannot do that in this part of the day.');
+  if (summary.repaired || summary.day !== 1)
+    return reject('That step is already complete or unavailable.');
+  if (current.letters.length) return reject('Something went wrong. Try again.');
+  const result = {
+    ok: true,
+    request_id,
+    revision: current.revision + 1,
+    summary: { ...summary, repaired: true },
+    changes: { gold: 0, ap: 0, stock: [], discoveries: ['L01'], trust: 0 },
+    letter: {
+      id: '1ORI',
+      visitor: 'ORI',
+      request: visitors.ORI.request,
+      tier: 'R',
+      fee: fees.R,
+      dueDay: 1,
+      status: 'available',
+      late: false,
+      clue: null,
+      trust: 0,
+      dream: null,
+      payout: null,
+      reply: null,
+    },
+  } satisfies RepairLoomReply;
+  return {
+    ok: true as const,
+    result,
+    updated: {
+      letters: [result.letter],
+      unlocks: ['loom', 'correspondence'],
+      nextStep: "Read Orion's letter.",
+    },
+  };
+}
+
 function startWorkshop(current: WorkshopReply, { request_id, replace }: NewGame) {
   if (current.summary && !replace) return reject('Confirm before replacing your current world.');
   const run = (current.summary?.run ?? 0) + 1;
-  return {
+  const result = {
     ok: true,
     request_id,
     revision: current.revision + 1,
@@ -159,6 +195,18 @@ function startWorkshop(current: WorkshopReply, { request_id, replace }: NewGame)
       trust: 0,
     },
   } satisfies NewGameReply;
+  return {
+    ok: true as const,
+    result,
+    updated: {
+      draft: result.draft,
+      influence: [0, 0, 0, 0, 0, 0],
+      letters: [],
+      unlocks: [],
+      townSequence: 0,
+      nextStep: 'Mend the Loom.',
+    },
+  };
 }
 
 function savePreferences(
@@ -176,7 +224,7 @@ function savePreferences(
   )
     return reject('Check the volume, text size and shortcut keys.');
   if (new Set(keys).size !== 4) return reject('Two actions cannot use the same key.');
-  return {
+  const result = {
     ok: true,
     request_id,
     revision: current.revision + 1,
@@ -184,6 +232,7 @@ function savePreferences(
     changes: { gold: 0, ap: 0, stock: [], discoveries: [], trust: 0 },
     settings,
   } satisfies PreferencesReply;
+  return { ok: true as const, result, updated: { settings } };
 }
 
 type Role = 'owner' | 'guest';
@@ -248,6 +297,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
   event: {
     preferences: (db, input) => commit(db, 'preferences', input),
     new_game: (db, input) => commit(db, 'new_game', input),
+    repair_loom: (db, input) => commit(db, 'repair_loom', input),
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
 };

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ingredients } from '../../backend/catalog-1.json';
   import Icon from './lib/Icon.svelte';
+  import { repairEvent } from './lib/api';
   import type { Workshop } from './lib/workshop.svelte';
 
   let { room }: { room: Workshop } = $props();
@@ -42,6 +43,8 @@
           {#if state.phase === 'confirmed'}
             {#if state.event === 'new_game'}
               Workshop started
+            {:else if state.event === repairEvent}
+              Loom mended
             {:else}
               {result?.dream ? 'Dream woven' : 'Save confirmed'}
             {/if}
@@ -55,6 +58,10 @@
         </div>
         {#if 'message' in state}
           <div class="pana-banner__description">{state.message}</div>
+        {:else if state.phase === 'confirmed' && state.event === repairEvent && result?.letter}
+          <div class="pana-banner__description">
+            The gold stitch revealed Orion’s letter in the Grimoire.
+          </div>
         {:else if result?.run}
           <div class="pana-banner__description">Workshop {result.run} · First morning</div>
         {:else if result?.dream}

@@ -1,0 +1,31 @@
+{
+  "ok": true,
+  "request_id": "mend",
+  "revision": 2,
+  "summary": {
+    "run": 1,
+    "status": "active",
+    "day": 1,
+    "cycle": 1,
+    "phase": "morning",
+    "gold": 120,
+    "ap": 6,
+    "repaired": true
+  },
+  "changes": { "gold": 0, "ap": 0, "stock": [], "discoveries": ["L01"], "trust": 0 },
+  "letter": {
+    "id": "1ORI",
+    "visitor": "ORI",
+    "request": "A peaceful voyage among stars",
+    "tier": "R",
+    "fee": 70,
+    "dueDay": 1,
+    "status": "available",
+    "late": false,
+    "clue": null,
+    "trust": 0,
+    "dream": null,
+    "payout": null,
+    "reply": null
+  }
+}

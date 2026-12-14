@@ -4,7 +4,7 @@
   import Settings from './Settings.svelte';
   import ReplaceWorkshop from './ReplaceWorkshop.svelte';
   import Icon from './lib/Icon.svelte';
-  import type { Api } from './lib/api';
+  import { decisionEvent, type Api } from './lib/api';
   import Correspondence from './Correspondence.svelte';
   import Book from './Book.svelte';
   import ReadError from './ReadError.svelte';
@@ -152,7 +152,9 @@
 </script>
 
 <div class="workshop" class:still style:zoom={(save?.settings.scale ?? 100) / 100}>
-  {#if !room.pendingPreferences && !reading}<Recovery {room} />{/if}
+  {#if !room.pendingPreferences && (!reading || room.recovery?.phase !== 'confirmed' || room.recovery.event === decisionEvent)}<Recovery
+      {room}
+    />{/if}
   {#if room.error}
     <ReadError
       title={errorTitle}

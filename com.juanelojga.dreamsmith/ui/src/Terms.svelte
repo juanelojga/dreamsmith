@@ -4,8 +4,17 @@
   import LetterArt from './LetterArt.svelte';
   import Icon from './lib/Icon.svelte';
   import type { CommissionReply, WorkshopReply } from './lib/api';
-  let { terms, free, save }: { terms: CommissionReply; free: number; save: WorkshopReply } =
-    $props();
+  let {
+    terms,
+    free,
+    save,
+    actions,
+  }: {
+    terms: CommissionReply;
+    free: number;
+    save: WorkshopReply;
+    actions: import('svelte').Snippet<[CommissionReply]>;
+  } = $props();
   let letter = $derived(terms.letter);
   const names: Record<string, { name: string }> = visitors;
   const jars: Record<string, { name: string }> = ingredients;
@@ -121,6 +130,7 @@
         </div>
       </details>
     {/if}
+    {#if letter.status === 'available'}{@render actions(terms)}{/if}
     <div bind:clientWidth={width}>
       <h3>{comparison}</h3>
       <p>Critical traits count twice.</p>

@@ -13,6 +13,8 @@ from pathlib import Path
 from typing import Any
 
 from saves import (
+    ACCEPT,
+    ACCEPTED,
     BOOK,
     FIRST,
     MEND,
@@ -361,6 +363,59 @@ class Handlers(unittest.TestCase):
             self.assertEqual(self.run_handler("QUERY", "commission", order="1ORI"), ORION)
         self.assertEqual(self.run_handler("QUERY", "workshop"), before)
         self.assertEqual(self.run_handler("QUERY", "overview"), {"ok": True, "count": 0})
+
+    def test_decide_replies(self) -> None:
+        def decide(**fields: object) -> dict[str, Any]:
+            return self.run_handler("EVENT", "decide", **{**ACCEPT, **fields})
+
+        for key in ACCEPT:
+            payload = {k: v for k, v in ACCEPT.items() if k != key}
+            self.assertEqual(
+                self.run_handler("EVENT", "decide", **payload),
+                {"ok": False, "error": f"Missing {key}."},
+            )
+        cases: list[tuple[dict[str, object], str]] = [
+            ({"choice": False}, "choice must be text."),
+            ({"order": 1}, "order must be text."),
+            ({"revision": 0}, "Start or continue a world first."),
+        ]
+        for fields, message in cases:
+            self.assertEqual(decide(**fields), {"ok": False, "error": message})
+        self.run_handler("EVENT", "new_game", **START)
+        self.assertEqual(
+            decide(revision=1), {"ok": False, "error": "That part of the Workshop is still locked."}
+        )
+        self.run_handler("EVENT", "repair_loom", **MEND)
+        before = self.run_handler("QUERY", "workshop")
+        with interrupt_receipt(self.data):
+            self.assertEqual(decide(), {"ok": False, "error": "Something went wrong. Try again."})
+        self.assertEqual(self.run_handler("QUERY", "workshop"), before)
+        self.assertFalse(self.run_handler("QUERY", "receipt", request_id="accept-orion")["found"])
+        self.assertEqual(
+            decide(choice="decline"), {"ok": False, "error": "Finish Orion's lesson first."}
+        )
+        self.assertEqual(decide(), ACCEPTED)
+        after = self.run_handler("QUERY", "workshop")
+        self.assertEqual(after["letters"], [ACCEPTED["letter"]])
+        self.assertEqual(
+            decide(choice="decline"),
+            {"ok": False, "error": "This request was already used for a different action."},
+        )
+        self.assertEqual(
+            decide(request_id="stale"),
+            {"ok": False, "error": "The Workshop changed. Review it and try again."},
+        )
+        self.assertEqual(
+            decide(request_id="repeat", revision=3),
+            {"ok": False, "error": "That step is already complete or unavailable."},
+        )
+        self.assertEqual(self.run_handler("QUERY", "workshop"), after)
+        self.run_handler("EVENT", "preferences", **{**PREFERENCES, "revision": 3})
+        self.assertEqual(decide(), ACCEPTED)
+        self.assertEqual(
+            self.run_handler("QUERY", "receipt", request_id="accept-orion"),
+            {"ok": True, "revision": 4, "found": True, "event": "decide", "result": ACCEPTED},
+        )
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 

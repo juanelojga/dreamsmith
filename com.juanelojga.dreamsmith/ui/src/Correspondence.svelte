@@ -1,6 +1,6 @@
 <script lang="ts">
   import { visitors } from '../../backend/catalog-1.json';
-  import type { WorkshopReply } from './lib/api';
+  import type { CommissionReply, WorkshopReply } from './lib/api';
   import type { Workshop } from './lib/workshop.svelte';
   import ReadError from './ReadError.svelte';
   import { tick } from 'svelte';
@@ -28,8 +28,55 @@
     if (selected === room.order) document.getElementById('recipient')?.focus();
   }
 
+  async function decide(terms: CommissionReply, choice: 'accept' | 'decline') {
+    await room.decide(terms, choice);
+    await tick();
+    if (room.order === terms.letter.id) document.getElementById('recipient')?.focus();
+  }
+
   const names: Record<string, { name: string }> = visitors;
 </script>
+
+{#snippet actions(terms: CommissionReply)}
+  {#if terms.canAccept || room.canDecline}
+    <p class="consequences">
+      {#if terms.canAccept}Accept reserves one place until delivery.{/if}
+      {#if room.canDecline}Decline closes this offer for today without losing trust.{/if}
+    </p>
+  {/if}
+  <div class="actions">
+    {#if terms.canAccept}
+      <button
+        type="button"
+        class="pana-button pana-button--primary"
+        data-pana-haptic="press"
+        disabled={room.decisionPending}
+        onclick={() => decide(terms, 'accept')}
+      >
+        Accept
+      </button>
+    {/if}
+    <button
+      type="button"
+      id="later"
+      class="pana-button pana-button--secondary"
+      onclick={() => mail(null)}
+    >
+      Later
+    </button>
+    {#if room.canDecline}
+      <button
+        type="button"
+        class="pana-button pana-button--ghost"
+        data-pana-haptic="press"
+        disabled={room.decisionPending}
+        onclick={() => decide(terms, 'decline')}
+      >
+        Decline
+      </button>
+    {/if}
+  </div>
+{/snippet}
 
 <div class="desk" class:reading={room.order !== null}>
   <section aria-label="Letters" class="inbox">
@@ -91,7 +138,7 @@
         />
       {/if}
       {#if room.terms}
-        {#key room.order}<Terms terms={room.terms} {free} {save} />{/key}
+        {#key room.order}<Terms terms={room.terms} {free} {save} {actions} />{/key}
       {:else if room.letterLoading}
         <div role="status">
           Opening the letter…
@@ -104,20 +151,18 @@
           </div>
         </div>
       {/if}
-      <div class="actions">
-        <button
-          type="button"
-          id="later"
-          class="pana-button pana-button--secondary"
-          onclick={() => mail(null)}
-        >
-          {room.terms?.letter.status === 'crafted'
-            ? 'Hold until later'
-            : room.terms?.letter.status === 'available'
-              ? 'Later'
-              : 'All letters'}
-        </button>
-      </div>
+      {#if room.terms?.letter.status !== 'available'}
+        <div class="actions">
+          <button
+            type="button"
+            id="later"
+            class="pana-button pana-button--secondary"
+            onclick={() => mail(null)}
+          >
+            {room.terms?.letter.status === 'crafted' ? 'Hold until later' : 'All letters'}
+          </button>
+        </div>
+      {/if}
     </section>
   {/if}
   <div class="exit">
@@ -147,10 +192,16 @@
     font-weight: var(--pana-font-weight-regular);
     margin: 0 0 var(--pana-space-3);
   }
+  .consequences {
+    color: var(--pana-color-text-secondary);
+    font-size: var(--pana-font-size-secondary);
+  }
   .actions {
     display: flex;
     flex-wrap: wrap;
     gap: var(--pana-space-2);
+  }
+  #commission > .actions {
     margin-top: var(--pana-space-3);
   }
   .reading .inbox {

@@ -277,3 +277,35 @@ it('drops a pending Commission when another Workshop reuses the same seal', asyn
   expect(store.terms).toBeNull();
   expect(store.letterError).toBe('');
 });
+
+it('binds a decision to the reviewed letter and recovers a lost reply without repeating it', async () => {
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  await api.newGame({ request_id: 'start', revision: 0, replace: false });
+  await api.repairLoom({ request_id: 'mend', revision: 1 });
+  const room = new Workshop(api);
+  await room.refresh();
+  await room.inspect('1ORI');
+  const reviewed = room.terms!;
+  const send = api.decide;
+  const attempts = vi.spyOn(api, 'decide').mockImplementationOnce(async (fields) => {
+    await send(fields);
+    throw new Error('Lost reply');
+  });
+  const pending = room.decide(reviewed, 'accept');
+  expect(room.spendingFrozen).toBe(true);
+  await room.decide(reviewed, 'accept');
+  await pending;
+  expect(room.recovery).toMatchObject({
+    phase: 'confirmed',
+    recovered: true,
+    result: { letter: { status: 'accepted' }, placesLeft: 2 },
+  });
+  await vi.waitFor(() => expect(room.terms?.letter.status).toBe('accepted'));
+  await room.decide(reviewed, 'accept');
+  expect(attempts).toHaveBeenCalledExactlyOnceWith({
+    request_id: expect.any(String),
+    revision: 2,
+    order: '1ORI',
+    choice: 'accept',
+  });
+});

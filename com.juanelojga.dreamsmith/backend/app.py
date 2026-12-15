@@ -599,18 +599,20 @@ def read_forecast(data: dict[str, Any], destiny: str) -> dict[str, Any]:
     return forecast
 
 
+def read_ledger_line(line: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]:
+    require(all(isinstance(line[k], str) for k in ("kind", "source")))
+    require(type(line["gold"]) is int and type(line["ap"]) is int)
+    stock = []
+    for delta in line["stock"]:
+        require(delta["item"] in catalog["ingredients"] and type(delta["quantity"]) is int)
+        stock.append({"item": delta["item"], "quantity": delta["quantity"]})
+    return {**{k: line[k] for k in ("kind", "source", "gold", "ap")}, "stock": stock}
+
+
 def read_book_day(day: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]:
     amounts = ("day", "opening", "revenue", "purchases", "overhead", "waived", "closing")
     require(all(type(day[k]) is int for k in amounts))
-    lines = []
-    for line in day["lines"]:
-        require(all(isinstance(line[k], str) for k in ("kind", "source")))
-        require(type(line["gold"]) is int and type(line["ap"]) is int)
-        stock = []
-        for delta in line["stock"]:
-            require(delta["item"] in catalog["ingredients"] and type(delta["quantity"]) is int)
-            stock.append({"item": delta["item"], "quantity": delta["quantity"]})
-        lines.append({**{k: line[k] for k in ("kind", "source", "gold", "ap")}, "stock": stock})
+    lines = [read_ledger_line(line, catalog) for line in day["lines"]]
     return {**{k: day[k] for k in amounts}, "lines": lines}
 
 
@@ -787,12 +789,17 @@ ASKABLE = ("available", "accepted")
 TRUST_BANDS = ((85, 8), (70, 4), (50, 0), (0, -3))
 
 
+def projected_fee(base: int, match: int | None, *, late: bool) -> int:
+    # Unwoven work compares base fees. Round only after the late adjustment.
+    percent = 100 if match is None else 50 + match
+    return (base * percent * (9 if late else 10) + 500) // 1000
+
+
 def projection(letter: dict[str, Any], match: int) -> tuple[int, int]:
-    # Keep tenths of a percent until the final half-up rounding.
-    amount = letter["fee"] * (50 + match) * (9 if letter["late"] else 10)
+    amount = projected_fee(letter["fee"], match, late=letter["late"])
     change = next(delta for minimum, delta in TRUST_BANDS if match >= minimum)
     trust = letter["trust"]
-    return (amount + 500) // 1000, min(100, max(0, trust + change)) - trust
+    return amount, min(100, max(0, trust + change)) - trust
 
 
 def read_dream(
@@ -833,6 +840,70 @@ def current_letters(
     catalog = load_catalog(world["content_version"])
     letters = read_letters(conn, world["id"], catalog, include_order=include_order)
     return world, catalog, letters
+
+
+DAILY_OVERHEAD = 5
+WAIVED_DAYS = 2
+
+
+def read_ledger(conn: sqlite3.Connection, day: int) -> dict[str, Any]:
+    world, catalog, letters = current_letters(conn)
+    run = world["id"]
+    if not 1 <= day <= world["day"]:
+        raise Fail("Choose a day you have reached.")
+    record = conn.execute("SELECT * FROM days WHERE run=? AND day=?", (run, day)).fetchone()
+    require(record is not None)
+    transfers = conn.execute(
+        """SELECT kind, source, gold_delta AS gold, ap_delta AS ap, stock_delta
+           FROM ledger_lines WHERE run=? AND day=? ORDER BY id""",
+        (run, day),
+    )
+    lines = [
+        read_ledger_line({**row, "stock": json.loads(row["stock_delta"])}, catalog)
+        for row in transfers
+    ]
+    revenue = sum(line["gold"] for line in lines if line["gold"] > 0)
+    purchases = -sum(
+        line["gold"] for line in lines if line["gold"] < 0 and line["kind"] != "Overhead"
+    )
+    outstanding = []
+    closed = bool(record["closed"])
+    if closed:
+        overhead, waived, balance = record["overhead"], record["waived"], record["closing"]
+    else:
+        available = record["opening"] + revenue - purchases
+        require(available >= 0)
+        overhead = 0 if day <= WAIVED_DAYS else min(DAILY_OVERHEAD, available)
+        waived = DAILY_OVERHEAD - overhead
+        balance = available - overhead
+        for letter in letters:
+            if letter["status"] not in ("accepted", "crafted"):
+                continue
+            match = None
+            if letter["status"] == "crafted":
+                match = read_dream(conn, run, letter["id"], catalog)["match"]
+            outstanding.append(
+                {
+                    **letter,
+                    "onTimeFee": projected_fee(letter["fee"], match, late=False),
+                    "lateFee": projected_fee(letter["fee"], match, late=True),
+                }
+            )
+    return {
+        "revision": world["revision"],
+        "opening": record["opening"],
+        "lines": lines,
+        "revenue": revenue,
+        "purchases": purchases,
+        "overhead": overhead,
+        "waived": waived,
+        "closing": balance,
+        "outstanding": outstanding,
+        "warnings": [
+            letter["id"] for letter in outstanding if not letter["late"] and letter["dueDay"] <= day
+        ],
+        "closed": closed,
+    }
 
 
 def find_letter(letters: list[dict[str, Any]], order: str) -> dict[str, Any]:

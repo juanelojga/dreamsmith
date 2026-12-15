@@ -51,6 +51,15 @@
         "tree": "string"
       },
       "handler": "scripts/run.sh"
+    },
+    "weave": {
+      "schema": {
+        "request_id": "string",
+        "revision": "integer",
+        "order": "string",
+        "slots": "string"
+      },
+      "handler": "scripts/run.sh"
     }
   },
   "queries": {

@@ -3,7 +3,7 @@
 //
 // In the browser console:
 //   localStorage.mockMode = 'empty' | 'error' | 'slow' | 'unreadable' | ''   then reload
-import { readPreview, payout } from './preview';
+import { readPreview, payout, evaluate } from './preview';
 import { readSupplies } from './supplies';
 import { validDream } from './dream';
 import { freePlaces } from '../lib/counter';
@@ -11,6 +11,8 @@ import { visitors, fees, domains, ingredients, routes } from '../../../backend/c
 import { starterStock } from '../lib/starters';
 import { heading, publicPage, readable } from './book';
 import type {
+  Weave,
+  WeaveReply,
   SaveDraft,
   SaveDraftReply,
   AskClue,
@@ -32,7 +34,7 @@ import type {
 } from '../lib/api';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 
-type EventInput = Preferences | NewGame | RepairLoom | AskClue | Decision | SaveDraft;
+type EventInput = Preferences | NewGame | RepairLoom | AskClue | Decision | SaveDraft | Weave;
 
 interface Db {
   count: number;
@@ -90,6 +92,7 @@ const common = {
   revision: 'a whole number',
 };
 const schemas = {
+  weave: { ...common, order: 'text', slots: 'text' } satisfies Record<keyof Weave, string>,
   save_draft: {
     ...common,
     scene: 'text',
@@ -151,7 +154,11 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
   if (current.revision !== revision)
     return reject('The Workshop changed. Review it and try again.');
   const outcome =
-    'slots' in payload ? checkpoint(db, workshop(db), payload) : applyEvent(current, payload);
+    'scene' in payload
+      ? checkpoint(db, workshop(db), payload)
+      : 'slots' in payload
+        ? weave(db, current, payload)
+        : applyEvent(current, payload);
   if (!outcome.ok) return outcome;
   const { result, updated } = outcome;
   if (event === 'new_game') {
@@ -246,7 +253,62 @@ function checkpoint(
   return { ok: true as const, result, updated: { draft } };
 }
 
-function applyEvent(current: WorkshopReply, payload: Exclude<EventInput, SaveDraft>) {
+function weave(db: Db, current: WorkshopReply, { request_id, revision, order, slots }: Weave) {
+  const { summary, letters, draft } = current;
+  if (summary?.status !== 'active') return reject('Start or continue a world first.');
+  if (!summary.repaired) return reject('That part of the Workshop is still locked.');
+  if (summary.phase === 'night') return reject('You cannot do that in this part of the day.');
+  const letter = workshop(db).letters.find((l) => l.id === order);
+  if (!letter) return reject('That Commission is unavailable.');
+  if (letter.status !== 'accepted') return reject('That step is already complete or unavailable.');
+  const score = evaluate(summary, letter, slots, db.stock);
+  if (!score.ok) return score;
+  if (score.reason) return reject(score.reason);
+  const { traits, match, reactions } = score.result;
+  const { run, day } = summary;
+  const dreams = (db.dreams ??= []);
+  const recipe =
+    dreams.find((d) => d.run === run && d.slots === slots)?.recipe ??
+    Math.max(0, ...dreams.map((d) => d.recipe)) + 1;
+  const id = Math.max(db.count ?? 0, ...dreams.map((d) => d.id)) + 1;
+  const dream = { id, order, recipe, slots, day, traits, match: match! };
+  const crafted = { ...letter, status: 'crafted' as const, dream: id };
+  const stock = Object.entries(score.counts).map(([item, qty]) => ({ item, quantity: -qty }));
+  const known = (db.discoveries ??= []);
+  const discoveries = [...new Set(reactions.map((r) => r.id))].filter((id) => !known.includes(id));
+  known.push(...discoveries);
+  dreams.push({ ...dream, run });
+  db.count = (db.count ?? 0) + 1;
+  for (const { item, quantity } of stock) db.stock![item] += quantity;
+  const result = {
+    ok: true,
+    request_id,
+    revision: revision + 1,
+    summary: { ...summary, phase: 'afternoon', ap: summary.ap - 1 },
+    changes: { gold: 0, ap: -1, stock, discoveries, trust: 0 },
+    dream,
+    recipe,
+    letter: crafted,
+    reactions,
+  } satisfies WeaveReply;
+  const updated = {
+    letters: letters.map((l) => (l.id === order ? crafted : l)),
+    draft:
+      draft?.order === order
+        ? {
+            ...draft,
+            order: null,
+            slots: '',
+            selection: ['03', '17', '18', '20'].includes(draft.scene) ? '' : draft.selection,
+          }
+        : draft,
+    nextStep:
+      day === 1 ? "Begin night to deliver Orion's dream." : 'Read your letters in Correspondence.',
+  };
+  return { ok: true as const, result, updated };
+}
+
+function applyEvent(current: WorkshopReply, payload: Exclude<EventInput, SaveDraft | Weave>) {
   if ('replace' in payload) return startWorkshop(current, payload);
   if ('music' in payload) return savePreferences(current, payload);
   if ('choice' in payload) return decide(current, payload);
@@ -549,6 +611,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     ask_clue: (db, input) => commit(db, 'ask_clue', input),
     decide: (db, input) => commit(db, 'decide', input),
     save_draft: (db, input) => commit(db, 'save_draft', input),
+    weave: (db, input) => commit(db, 'weave', input),
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
 };

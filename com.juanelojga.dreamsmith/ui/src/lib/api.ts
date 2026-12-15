@@ -36,6 +36,22 @@ export interface Draft {
   tree: string;
 }
 
+export const weaveEvent = 'weave';
+export type Weave = { request_id: string; revision: number; order: string; slots: string };
+export interface Reaction {
+  left: number;
+  id: string;
+  name: string;
+  delta: Record<string, number>;
+}
+export interface WeaveReply extends WorkshopEvent {
+  summary: Summary;
+  dream: Dream;
+  recipe: number;
+  letter: Letter;
+  reactions: Reaction[];
+}
+
 export const draftEvent = 'save_draft';
 export type SaveDraft = Omit<Draft, 'order'> & {
   order: string;
@@ -186,7 +202,8 @@ export interface EventResult extends Result {
   placesLeft?: number;
   settings?: Settings;
   dream?: { id: number; slots: string; match: number };
-  changes?: { gold: number; ap: number };
+  reactions?: Reaction[];
+  changes?: { gold: number; ap: number; discoveries?: string[] };
 }
 
 export type ReceiptReply = Result & { revision: number } & (
@@ -264,9 +281,7 @@ export interface PreviewReply extends Result, Projection {
   // Socket numbers start at one. The layer bonus is in hundredths of a trait point.
   contributions: { slot: number; item: string; base: number[]; bonus: number }[];
   motifs: string[];
-  reactions: (
-    { left: number } | { left: number; id: string; name: string; delta: Record<string, number> }
-  )[];
+  reactions: ({ left: number } | Reaction)[];
   missing: { item: string; deficit: number }[];
   empty: number[];
   penalties: { required: number; forbidden: number };
@@ -305,6 +320,7 @@ export function createApi(trick: TrickSdk) {
     preview: (input: { order: string; slots: string }) =>
       call(trick.query<PreviewReply>('preview', input)),
     saveDraft: (input: SaveDraft) => call(trick.sendEvent<SaveDraftReply>(draftEvent, input)),
+    weave: (input: Weave) => call(trick.sendEvent<WeaveReply>(weaveEvent, input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

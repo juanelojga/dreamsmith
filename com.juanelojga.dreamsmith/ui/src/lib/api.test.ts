@@ -806,3 +806,67 @@ describe('Commission decisions through the Mock SDK', () => {
     );
   });
 });
+
+describe('Weaving through the Mock SDK', () => {
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  const input = { request_id: 'Weave-7', revision: 3, order: '1ORI', slots: weave.dream.slots };
+  afterEach(() => localStorage.clear());
+  it('uses the Orion receipt contract and counts the finished dream once', async () => {
+    await api.newGame({ request_id: 'start', revision: 0, replace: false });
+    await api.repairLoom({ request_id: 'mend', revision: 1 });
+    await api.decide({ request_id: 'accept', revision: 2, order: '1ORI', choice: 'accept' });
+    const expected = {
+      ...weave,
+      dream: { ...weave.dream, id: 1 },
+      letter: { ...weave.letter, dream: 1 },
+    };
+    expect(await api.weave(input)).toEqual(expected);
+    expect(await api.weave(input)).toEqual(expected);
+    expect((await api.receipt({ request_id: input.request_id })).result).toEqual(expected);
+    expect((await api.commission({ order: '1ORI' })).dream).toEqual(expected.dream);
+    expect(await api.overview()).toBe(1);
+    await expect(api.weave({ ...input, slots: '?' })).rejects.toThrow(
+      'This request was already used for a different action.',
+    );
+    await expect(api.weave({ ...input, request_id: 'late' })).rejects.toThrow(
+      'The Workshop changed. Review it and try again.',
+    );
+  });
+
+  it('rejects an incomplete or short draft and reveals a repeated reaction once', async () => {
+    const order = '2ROW';
+    const rowan = { ...resume.letters[0], id: order, visitor: 'ROW', tier: 'P', fee: 100 };
+    const workshop = {
+      ...resume,
+      summary: { ...resume.summary, day: 3, ap: 2 },
+      letters: [rowan, { ...rowan, id: '3ROW' }],
+    };
+    const fields = { ...input, order, revision: 19, slots: 'OCE,MOO,OCE,MOO,OCE' };
+    localStorage.setItem(
+      'mock-' + api.trickId,
+      JSON.stringify({ count: 0, workshop, stock: { OCE: 6, MOO: 4 }, discoveries: ['R01'] }),
+    );
+    for (const [change, message] of [
+      [{ order: '', slots: '?' }, 'That Commission is unavailable.'],
+      [{ slots: '?' }, 'Choose five valid slots, using a blank for an empty one.'],
+      [{ slots: 'STA,-,-,-,-' }, 'Fill all five sockets before weaving.'],
+      [{ slots: 'MOO,MOO,MOO,MOO,MOO' }, 'You do not have enough of those ingredients.'],
+    ] as const)
+      await expect(api.weave({ ...fields, ...change })).rejects.toThrow(message);
+    const first = await api.weave(fields);
+    expect(first.changes).toMatchObject({
+      stock: [
+        { item: 'OCE', quantity: -3 },
+        { item: 'MOO', quantity: -2 },
+      ],
+      discoveries: ['R02'],
+    });
+    expect(first.reactions.map((pair) => pair.id)).toEqual(['R02', 'R01', 'R02', 'R01']);
+    expect((await api.preview({ order, slots: fields.slots })).reactions).toEqual(first.reactions);
+    const next = await api.weave({ ...fields, order: '3ROW', request_id: 'again', revision: 20 });
+    expect(next.recipe).toBe(first.recipe);
+    expect(next.changes.discoveries).toEqual([]);
+    expect((await api.workshop()).draft).toEqual(resume.draft);
+    expect((await api.supplies()).stock.some((row) => row.quantity)).toBe(false);
+  });
+});

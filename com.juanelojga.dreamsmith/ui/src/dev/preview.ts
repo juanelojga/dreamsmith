@@ -1,16 +1,16 @@
 import { ingredients, reactions, visitors } from '../../../backend/catalog-1.json';
-import type { Letter, PreviewReply, Summary } from '../lib/api';
+import type { Letter, PreviewReply, Reaction, Summary } from '../lib/api';
 import { layerTraits, traitKeys } from '../lib/traits';
 
 export function payout(letter: Letter, match: number) {
   return Math.round((letter.fee * (50 + match) * (letter.late ? 9 : 10)) / 1000);
 }
 
-function scoreDraft(ids: string[], letter: Letter | undefined, lesson: boolean, known: string[]) {
+function scoreDraft(ids: string[], letter: Letter | undefined, lesson: boolean) {
   const totals = [0, 0, 0, 0, 0, 0, 2000];
   const motifs = new Set<string>();
   const contributions: PreviewReply['contributions'] = [];
-  const threads: PreviewReply['reactions'] = [];
+  const threads: Reaction[] = [];
   const empty: number[] = [];
   ids.forEach((item, i) => {
     if (item === '-') {
@@ -29,7 +29,7 @@ function scoreDraft(ids: string[], letter: Letter | undefined, lesson: boolean, 
       if (pair[0] !== ids[i - 1] || pair[1] !== item) continue;
       for (const [key, value] of Object.entries(delta))
         totals[traitKeys.indexOf(key)] += 100 * value;
-      threads.push(known.includes(id) ? { left: i, id, name, delta } : { left: i });
+      threads.push({ left: i, id, name, delta });
     }
   });
   const traits = totals.map((n) => Math.min(100, Math.max(0, Math.round(n / 100))));
@@ -78,6 +78,29 @@ function reasonFor(
   return null;
 }
 
+export function evaluate(
+  summary: Summary,
+  letter: Letter | undefined,
+  slots: string,
+  stock: Record<string, number> = {},
+) {
+  const ids = slots.split(',');
+  if (ids.length !== 5 || ids.some((id) => id !== '-' && !Object.hasOwn(ingredients, id)))
+    return {
+      ok: false as const,
+      error: 'Choose five valid slots, using a blank for an empty one.',
+    };
+  const compare = (items: string[]) => scoreDraft(items, letter, summary.day === 1);
+  const result = compare(ids);
+  const counts: Record<string, number> = {};
+  for (const item of ids) if (item !== '-') counts[item] = (counts[item] ?? 0) + 1;
+  const missing = Object.entries(counts)
+    .map(([item, qty]) => ({ item, deficit: qty - (stock[item] ?? 0) }))
+    .filter((row) => row.deficit > 0);
+  const reason = reasonFor(summary, letter, result, !!missing.length);
+  return { ok: true as const, result, ids, counts, missing, reason, compare };
+}
+
 export function readPreview(
   summary: Summary,
   revision: number,
@@ -86,17 +109,9 @@ export function readPreview(
   stock: Record<string, number> = {},
   known: string[] = [],
 ) {
-  const ids = slots.split(',');
-  if (ids.length !== 5 || ids.some((id) => id !== '-' && !Object.hasOwn(ingredients, id)))
-    return { ok: false, error: 'Choose five valid slots, using a blank for an empty one.' };
-  const compare = (items: string[]) => scoreDraft(items, letter, summary.day === 1, known);
-  const result = compare(ids);
-  const counts: Record<string, number> = {};
-  for (const item of ids) if (item !== '-') counts[item] = (counts[item] ?? 0) + 1;
-  const missing = Object.entries(counts)
-    .map(([item, qty]) => ({ item, deficit: qty - (stock[item] ?? 0) }))
-    .filter((row) => row.deficit > 0);
-  const reason = reasonFor(summary, letter, result, !!missing.length);
+  const score = evaluate(summary, letter, slots, stock);
+  if (!score.ok) return score;
+  const { result, ids, counts, missing, reason, compare } = score;
   const spare = Object.keys(ingredients)
     .filter((item) => stock[item] > (counts[item] ?? 0))
     .sort();
@@ -119,6 +134,9 @@ export function readPreview(
     ok: true,
     revision,
     ...result,
+    reactions: result.reactions.map((pair) =>
+      known.includes(pair.id) ? pair : { left: pair.left },
+    ),
     missing,
     reason,
     canWeave: reason === null,

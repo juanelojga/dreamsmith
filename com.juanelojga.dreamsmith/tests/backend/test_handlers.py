@@ -680,6 +680,65 @@ class Handlers(unittest.TestCase):
             {**before, "revision": 4, "draft": RESUME["draft"]},
         )
 
+    def test_weave_replies(self) -> None:
+        for event, payload in (("new_game", START), ("repair_loom", MEND), ("decide", ACCEPT)):
+            self.run_handler("EVENT", event, **payload)
+        slots = WEAVE["dream"]["slots"]
+        self.run_handler(
+            "EVENT",
+            "save_draft",
+            request_id="review",
+            revision=3,
+            **{**RESUME["draft"], "slots": slots},
+        )
+        intent = {"request_id": "Weave-7", "revision": 4, "order": "1ORI", "slots": slots}
+        before = self.run_handler("QUERY", "workshop")
+        vault = self.run_handler("QUERY", "supplies")
+        with interrupt_receipt(self.data):
+            self.assertEqual(
+                self.run_handler("EVENT", "weave", **intent),
+                {"ok": False, "error": "Something went wrong. Try again."},
+            )
+        self.assertEqual(self.run_handler("QUERY", "workshop"), before)
+        self.assertEqual(self.run_handler("QUERY", "supplies"), vault)
+        self.assertEqual(self.run_handler("QUERY", "overview")["count"], 0)
+        self.assertFalse(self.run_handler("QUERY", "receipt", request_id="Weave-7")["found"])
+
+        expected = {
+            **WEAVE,
+            "revision": 5,
+            "dream": {**WEAVE["dream"], "id": 1},
+            "letter": {**WEAVE["letter"], "dream": 1},
+        }
+        self.run_handler("EVENT", "weave", **intent)  # Lose the first reply.
+        self.assertEqual(
+            self.run_handler("QUERY", "receipt", request_id="Weave-7"),
+            {"ok": True, "revision": 5, "found": True, "event": "weave", "result": expected},
+        )
+        self.assertEqual(self.run_handler("EVENT", "weave", **intent), expected)
+        for change, message in [
+            ({"slots": "?"}, "This request was already used for a different action."),
+            ({"request_id": "late"}, "The Workshop changed. Review it and try again."),
+        ]:
+            self.assertEqual(
+                self.run_handler("EVENT", "weave", **{**intent, **change}),
+                {"ok": False, "error": message},
+            )
+        self.assertEqual(self.run_handler("QUERY", "overview")["count"], 1)
+        self.assertEqual(
+            self.run_handler("QUERY", "commission", order="1ORI")["dream"], expected["dream"]
+        )
+        save = self.run_handler("QUERY", "workshop")
+        self.assertEqual(save["summary"], expected["summary"])
+        self.assertEqual(
+            save["draft"], {"scene": "17", "selection": "", "order": None, "slots": "", "tree": ""}
+        )
+        stock = self.run_handler("QUERY", "supplies")["stock"]
+        self.assertEqual(
+            {row["item"]: row["quantity"] for row in stock if row["quantity"]},
+            {"MEL": 1, "MOO": 1, "LAU": 1, "OCE": 1, "PEA": 1, "BUD": 2},
+        )
+
     # pana:tests (npm run trick:add inserts handler tests above this line)
 
 

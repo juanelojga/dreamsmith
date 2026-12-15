@@ -36,6 +36,135 @@ from saves import (
 )
 
 
+class WeaveTest(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.data = Path(temp.name)
+
+    def weave(self, **fields: object) -> dict[str, Any]:
+        return trick.call(
+            "weave",
+            app_support=self.data,
+            payload={
+                "request_id": "woven",
+                "revision": 1,
+                "order": "2ROW",
+                "slots": "MOO,ORC,DUS,IDE,LAU",
+                **fields,
+            },
+        )
+
+    def morning(self) -> None:
+        trick.call("new_game", app_support=self.data, payload=START)
+        rowan_morning(self.data)
+        with sqlite3.connect(self.data / "data.db") as conn:
+            conn.executescript("DROP TRIGGER no_discovery;")
+
+    def test_shared_and_weave_errors_in_order(self) -> None:
+        def reject(message: str, **fields: object) -> None:
+            before = trick.call("workshop", app_support=self.data)
+            self.assertEqual(self.weave(**fields), {"ok": False, "error": message})
+            self.assertEqual(trick.call("workshop", app_support=self.data), before)
+            self.assertEqual(trick.call("overview", app_support=self.data)["count"], 0)
+
+        reject("slots must be text.", slots=1)
+        reject("A request ID is required.", request_id=" ")
+        reject("The Workshop changed. Review it and try again.")
+        reject("Start or continue a world first.", revision=0)
+        trick.call("new_game", app_support=self.data, payload=START)
+        reject("That part of the Workshop is still locked.")
+        rowan_morning(self.data)
+        before = trick.call("supplies", app_support=self.data)
+        reject("That Commission is unavailable.", order="", slots="?")
+        reject("That Commission is unavailable.", order="bad", slots="?")
+        reject("That step is already complete or unavailable.", order="1ORI", slots="?")
+        reject("Choose five valid slots, using a blank for an empty one.", slots="MOO,-,-, ,-")
+        reject("Fill all five sockets before weaving.", slots="MOO,MOO,MOO,-,-")
+        reject("This dream needs at least 20 stability.")
+        with sqlite3.connect(self.data / "data.db") as conn:
+            conn.execute("UPDATE worlds SET ap=0")
+        reject("You do not have enough of those ingredients.", slots="MOO,MOO,MOO,LAU,MEL")
+        reject("You do not have enough action points.")
+        self.assertEqual(trick.call("supplies", app_support=self.data)["stock"], before["stock"])
+        with sqlite3.connect(self.data / "data.db") as conn:
+            conn.execute("UPDATE worlds SET phase='night'")
+        reject("You cannot do that in this part of the day.", order="bad")
+        self.assertFalse(
+            trick.call("receipt", app_support=self.data, params={"request_id": "woven"})["found"]
+        )
+
+    def test_twenty_is_legal_for_both_tiers_and_nineteen_for_experiments(self) -> None:
+        self.morning()
+        with sqlite3.connect(self.data / "data.db") as conn:
+            conn.executescript("""
+                UPDATE worlds SET ap=3;
+                UPDATE stock SET quantity=3;
+                INSERT INTO commissions VALUES (1,'4MER','MER',4,'accepted',0,NULL,NULL,NULL);
+            """)
+        slots = "MOO,MEL,ORC,DUS,INK"
+        self.assertEqual(self.weave(slots=slots)["dream"]["traits"][-1], 20)
+        self.assertEqual(
+            self.weave(request_id="two", revision=2, order="3MER", slots=slots)["dream"]["traits"][
+                -1
+            ],
+            20,
+        )
+        self.assertEqual(
+            self.weave(request_id="three", revision=3, order="4MER")["dream"]["traits"][-1], 19
+        )
+        self.assertEqual(
+            self.weave(request_id="four", revision=4)["error"],
+            "That step is already complete or unavailable.",
+        )
+
+    def test_overlapping_reactions_and_recipe_reuse_after_rollback(self) -> None:
+        self.morning()
+        with sqlite3.connect(self.data / "data.db") as conn:
+            conn.executescript("""
+                UPDATE worlds SET ap=2;
+                UPDATE stock SET quantity=6;
+                UPDATE cycles SET tree_stage='rooted';
+                UPDATE drafts SET scene='26', selection='Growth', commission='3MER',
+                    slots='OCE,MOO,OCE,MOO,OCE', tree='MOO,-,-,-,-,-,-,-,-,-,-';
+            """)
+        slots = "OCE,MOO,OCE,MOO,OCE"
+
+        def preview() -> list[dict[str, Any]]:
+            pairs: list[dict[str, Any]] = trick.call(
+                "preview", app_support=self.data, params={"order": "2ROW", "slots": slots}
+            )["reactions"]
+            return pairs
+
+        def save() -> dict[str, Any]:
+            return trick.call("workshop", app_support=self.data)
+
+        original = save()
+        masked = preview()
+        self.assertEqual(masked[0], {"left": 1})
+        with interrupt_receipt(self.data), redirect_stderr(StringIO()):
+            self.assertFalse(self.weave(slots=slots)["ok"])
+        self.assertEqual(preview(), masked)
+        self.assertEqual(save(), original)
+        first = self.weave(slots=slots)
+        self.assertEqual(first["changes"]["discoveries"], ["R02"])
+        self.assertEqual(
+            first["changes"]["stock"],
+            [{"item": "OCE", "quantity": -3}, {"item": "MOO", "quantity": -2}],
+        )
+        self.assertEqual(first["reactions"], preview())
+        self.assertEqual([r["id"] for r in preview()], ["R02", "R01", "R02", "R01"])
+        self.assertEqual(save()["draft"], original["draft"])
+        second = self.weave(request_id="again", revision=2, order="3MER", slots=slots)
+        self.assertEqual(second["changes"]["discoveries"], [])
+        self.assertEqual(second["recipe"], first["recipe"])
+        self.assertNotEqual(second["dream"]["id"], first["dream"]["id"])
+        self.assertEqual(save()["draft"], {**original["draft"], "slots": "", "order": None})
+        self.assertEqual(self.weave(slots=slots), first)
+        self.assertEqual(save()["summary"]["ap"], 0)
+        self.assertEqual(trick.call("overview", app_support=self.data)["count"], 2)
+
+
 class DraftTest(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()

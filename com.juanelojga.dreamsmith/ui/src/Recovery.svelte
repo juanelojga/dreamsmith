@@ -7,21 +7,27 @@
   let { room }: { room: Workshop } = $props();
   const names: Record<string, { name: string }> = visitors;
   const jars: Record<string, { name: string }> = ingredients;
-  let state = $derived(room.recovery);
-  let result = $derived(state?.phase === 'confirmed' ? state.result : null);
-  let slots = $derived(state?.phase === 'confirmed' ? result?.dream?.slots : state?.slots);
+  let status = $derived(room.recovery);
+  let result = $derived(status?.phase === 'confirmed' ? status.result : null);
+  let slots = $derived(status?.phase === 'confirmed' ? result?.dream?.slots : status?.slots);
   let busyLabel = $derived(
-    state?.phase === 'sending'
+    status?.phase === 'sending'
       ? 'Saving'
-      : state?.phase === 'checking'
+      : status?.phase === 'checking'
         ? 'Checking your receipt'
         : undefined,
   );
-  let problem = $derived(state?.phase === 'uncertain' || state?.phase === 'failed');
+  let banner = $state<HTMLDivElement>();
+  $effect(() => {
+    if (!banner || !slots || status?.phase === 'confirmed') return;
+    if (status?.phase === 'uncertain') banner.querySelector('button')?.focus();
+    else if (status?.phase === 'failed') banner.scrollIntoView?.({ block: 'nearest' });
+  });
+  let problem = $derived(status?.phase === 'uncertain' || status?.phase === 'failed');
 </script>
 
-{#if state}
-  <div class="pana-banner-frame" role={problem ? 'alert' : 'status'}>
+{#if status}
+  <div bind:this={banner} class="pana-banner-frame" role={problem ? 'alert' : 'status'}>
     <div
       class="pana-banner"
       role="group"
@@ -29,8 +35,8 @@
       aria-label={busyLabel}
       class:pana-banner--info={!problem && !result}
       class:pana-banner--success={!!result}
-      class:pana-banner--warning={state.phase === 'uncertain'}
-      class:pana-banner--error={state.phase === 'failed'}
+      class:pana-banner--warning={status.phase === 'uncertain'}
+      class:pana-banner--error={status.phase === 'failed'}
     >
       <div class="pana-banner__icon-wrap" aria-hidden="true">
         <span class="pana-banner__icon">
@@ -41,31 +47,31 @@
       </div>
       <div class="pana-banner__content">
         <div class="pana-banner__title">
-          {#if state.phase === 'confirmed'}
-            {#if state.event === 'new_game'}
+          {#if status.phase === 'confirmed'}
+            {#if status.event === 'new_game'}
               Workshop started
-            {:else if state.event === repairEvent}
+            {:else if status.event === repairEvent}
               Loom mended
-            {:else if state.event === decisionEvent && result?.letter}
+            {:else if status.event === decisionEvent && result?.letter}
               {names[result.letter.visitor].name}’s letter {result.letter.status}
             {:else}
               {result?.dream ? 'Dream woven' : 'Save confirmed'}
             {/if}
-          {:else if state.phase === 'failed'}
+          {:else if status.phase === 'failed'}
             Review your action
-          {:else if state.phase === 'uncertain'}
+          {:else if status.phase === 'uncertain'}
             Save not yet confirmed
           {:else}
             {busyLabel}…
           {/if}
         </div>
-        {#if 'message' in state}
-          <div class="pana-banner__description">{state.message}</div>
-        {:else if state.phase === 'confirmed' && state.event === repairEvent && result?.letter}
+        {#if 'message' in status}
+          <div class="pana-banner__description">{status.message}</div>
+        {:else if status.phase === 'confirmed' && status.event === repairEvent && result?.letter}
           <div class="pana-banner__description">
             The gold stitch revealed Orion’s letter in the Grimoire.
           </div>
-        {:else if state.phase === 'confirmed' && state.recovered && result?.placesLeft !== undefined}
+        {:else if status.phase === 'confirmed' && status.recovered && result?.placesLeft !== undefined}
           <div class="pana-banner__description">
             Receipt · {result.placesLeft} of 3 places free at the time
           </div>
@@ -74,6 +80,10 @@
         {:else if result?.dream}
           <div class="pana-banner__description">
             Dream {result.dream.id} · {result.dream.match}% match
+            {#each result.changes?.discoveries ?? [] as id (id)}
+              {@const pair = result.reactions?.find((r) => r.id === id)}
+              {#if pair}<p>Discovered · {pair.name}</p>{/if}
+            {/each}
           </div>
         {:else if result?.changes && (result.changes.gold || result.changes.ap)}
           <div class="pana-banner__description">
@@ -88,7 +98,7 @@
           </ol>
         {/if}
       </div>
-      {#if state.phase === 'uncertain'}
+      {#if status.phase === 'uncertain'}
         <div class="pana-banner__end">
           <button
             type="button"

@@ -4,12 +4,12 @@ import json
 import sqlite3
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import closing, redirect_stderr
 from io import StringIO
 from pathlib import Path
 from typing import Any
 
-from app import trick
+from app import read_ledger, trick
 from pana_trick import Trick
 from saves import (
     ACCEPT,
@@ -919,6 +919,235 @@ class RepairLoomTest(unittest.TestCase):
             trick.call("receipt", app_support=self.data, params={"request_id": "mend"})["found"]
         )
         self.assertEqual(trick.call("repair_loom", app_support=self.data, payload=MEND), MENDED)
+
+
+class LedgerTest(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.data = Path(temp.name)
+        # Exercise Q08 through Pana without exposing the Query before delivery ships.
+        self.queries = Trick(trick.migrations)
+
+        @self.queries.handler("ledger")
+        def ledger() -> dict[str, Any]:
+            day = self.queries.param("day", int)
+            with self.queries.db() as conn:
+                conn.execute("PRAGMA query_only = ON")
+                return read_ledger(conn, day)
+
+    def ledger(self, day: str) -> dict[str, Any]:
+        return self.queries.call("ledger", app_support=self.data, params={"day": day})
+
+    def seed(self, script: str) -> None:
+        with closing(sqlite3.connect(self.data / "data.db")) as conn:
+            conn.executescript(script)
+
+    def test_orion_projection_keeps_opening_stock_and_ap_separate_from_gold(self) -> None:
+        trick.call("new_game", app_support=self.data, payload=START)
+        trick.call("repair_loom", app_support=self.data, payload=MEND)
+        trick.call("decide", app_support=self.data, payload=ACCEPT)
+        trick.call(
+            "weave",
+            app_support=self.data,
+            payload={
+                "request_id": "woven",
+                "revision": 3,
+                "order": "1ORI",
+                "slots": "MEL,MOO,LAU,OCE,PEA",
+            },
+        )
+        self.seed("""
+            UPDATE worlds SET phase='night', gold=219;
+            UPDATE commissions SET status='delivered', delivered_day=1, payout=99;
+            INSERT INTO ledger_lines VALUES (3,1,1,'Delivery','1ORI',99,0,'[]','{"private":1}');
+        """)
+        before = trick.call("workshop", app_support=self.data)
+        expected = {
+            "ok": True,
+            "revision": 4,
+            "opening": 120,
+            "lines": [
+                {
+                    "kind": "Start",
+                    "source": "new_game",
+                    "gold": 0,
+                    "ap": 6,
+                    "stock": FIRST["changes"]["stock"],
+                },
+                *BOOK[0]["ledger"][0]["lines"],
+            ],
+            "revenue": 99,
+            "purchases": 0,
+            "overhead": 0,
+            "waived": 5,
+            "closing": 219,
+            "outstanding": [],
+            "warnings": [],
+            "closed": False,
+        }
+        self.assertEqual(self.ledger("1"), expected)
+        self.assertEqual(self.ledger("1"), expected)
+        self.assertEqual(trick.call("workshop", app_support=self.data), before)
+
+    def test_second_waiver_and_capped_overhead_after_purchases(self) -> None:
+        trick.call("new_game", app_support=self.data, payload=START)
+        self.seed("""
+            UPDATE worlds SET day=2, gold=102;
+            UPDATE days SET closed=1, closing=120, overhead=0, waived=5;
+            INSERT INTO days VALUES (1,2,120,0,NULL,NULL,NULL,0);
+            INSERT INTO ledger_lines VALUES
+                (2,1,2,'Purchase','STA',-18,0,'[{"item":"STA","quantity":1}]','{}');
+        """)
+        second = self.ledger("2")
+        self.assertEqual(
+            (second["purchases"], second["overhead"], second["waived"], second["closing"]),
+            (18, 0, 5, 102),
+        )
+
+        self.seed("""
+            UPDATE worlds SET day=3, gold=2;
+            UPDATE days SET closed=1, closing=102, overhead=0, waived=5 WHERE day=2;
+            INSERT INTO days VALUES (1,3,102,0,NULL,NULL,NULL,0);
+            INSERT INTO ledger_lines VALUES
+                (3,1,3,'Purchase','OCE',-100,0,'[{"item":"OCE","quantity":10}]','{}');
+        """)
+        third = self.ledger("3")
+        self.assertEqual(
+            (third["purchases"], third["overhead"], third["waived"], third["closing"]),
+            (100, 2, 3, 0),
+        )
+
+    def test_rowan_close_counts_the_recorded_overhead_once_and_keeps_history(self) -> None:
+        trick.call("new_game", app_support=self.data, payload=START)
+        independent_dawn(self.data)
+        self.seed("""
+            UPDATE worlds SET gold=258, phase='night';
+            INSERT INTO ledger_lines VALUES (2,1,3,'Delivery','2ROW',138,0,'[]','{}');
+        """)
+        projected = self.ledger("3")
+        self.assertEqual(
+            (
+                projected["opening"],
+                projected["revenue"],
+                projected["overhead"],
+                projected["waived"],
+                projected["closing"],
+            ),
+            (120, 138, 5, 0, 253),
+        )
+        self.seed("""
+            UPDATE days SET closed=1, closing=253, overhead=5, waived=0 WHERE day=3;
+            INSERT INTO ledger_lines VALUES (3,1,3,'Overhead','3',-5,0,'[]','{}');
+            UPDATE worlds SET day=4, phase='morning', gold=253;
+            INSERT INTO days VALUES (1,4,253,0,NULL,NULL,NULL,0);
+            INSERT INTO commissions VALUES (1,'4ELA','ELA',4,'accepted',0,NULL,NULL,NULL);
+        """)
+        self.assertEqual(
+            self.ledger("3"),
+            {
+                **projected,
+                "closed": True,
+                "lines": [
+                    *projected["lines"],
+                    {"kind": "Overhead", "source": "3", "gold": -5, "ap": 0, "stock": []},
+                ],
+            },
+        )
+
+    def test_deadlines_use_original_fees_and_warn_only_when_newly_late(self) -> None:
+        trick.call("new_game", app_support=self.data, payload=START)
+        rowan_morning(self.data)
+        self.seed("""
+            UPDATE worlds SET phase='night';
+            UPDATE commissions SET status='crafted' WHERE id='2ROW';
+            INSERT INTO commissions VALUES
+                (1,'2KEE','KEE',2,'crafted',1,NULL,NULL,NULL),
+                (1,'3ELA','ELA',3,'available',0,NULL,NULL,NULL),
+                (1,'3CLK','CLK',3,'declined',0,NULL,NULL,NULL);
+            INSERT INTO recipes VALUES
+                (1,1,'MOO,OCE,ORC,MEL,STA',0),
+                (2,1,'MOO,MEL,IDE,DUS,LAU',0);
+            INSERT INTO dreams VALUES
+                (1,1,'2ROW',1,'[55,100,40,67,79,40,38]',88,3),
+                (2,1,'2KEE',2,'[65,55,85,15,85,30,39]',85,2);
+        """)
+        before = trick.call("workshop", app_support=self.data)
+        result = self.ledger("3")
+        self.assertEqual(result["warnings"], ["2ROW", "3MER"])
+        # Keeper's late fee is rounded once from 202.5 G.
+        self.assertEqual(
+            [
+                (item["id"], item["visitor"], item["status"], item["onTimeFee"], item["lateFee"])
+                for item in result["outstanding"]
+            ],
+            [
+                ("2ROW", "ROW", "crafted", 138, 124),
+                ("3MER", "MER", "accepted", 100, 90),
+                ("2KEE", "KEE", "crafted", 203, 182),
+            ],
+        )
+        self.assertEqual(trick.call("workshop", app_support=self.data), before)
+
+        self.seed("""
+            UPDATE worlds SET day=5, gold=110;
+            UPDATE commissions SET late=1 WHERE status IN ('accepted','crafted');
+            UPDATE days SET closed=1, overhead=5, waived=0, closing=115 WHERE day=3;
+            INSERT INTO days VALUES (1,5,110,0,NULL,NULL,NULL,0);
+        """)
+        carried = self.ledger("5")
+        self.assertEqual(carried["warnings"], [])
+        self.assertEqual(carried["outstanding"][0]["lateFee"], 124)
+
+    def test_only_days_reached_in_the_active_workshop_are_available(self) -> None:
+        self.assertEqual(self.ledger("x"), {"ok": False, "error": "day must be a whole number."})
+        self.assertEqual(
+            self.ledger("1"), {"ok": False, "error": "Start or continue a world first."}
+        )
+        trick.call("new_game", app_support=self.data, payload=START)
+        independent_dawn(self.data)
+        trick.call(
+            "new_game",
+            app_support=self.data,
+            payload={"request_id": "replace", "revision": 1, "replace": True},
+        )
+        for day in ("0", "-1", "3", "9999999999999999999999"):
+            with self.subTest(day=day):
+                self.assertEqual(
+                    self.ledger(day), {"ok": False, "error": "Choose a day you have reached."}
+                )
+        self.assertEqual(len(self.ledger("1")["lines"]), 1)
+
+    def test_barter_and_gifts_only_show_public_stock_changes(self) -> None:
+        trick.call("new_game", app_support=self.data, payload=START)
+        independent_dawn(self.data)
+        self.seed("""
+            INSERT INTO ledger_lines VALUES
+                (2,1,3,'Barter','PEA',0,0,'[{"item":"PEA","quantity":-1},
+                    {"item":"ECH","quantity":1,"extra":"private"}]','{}'),
+                (3,1,3,'Gift','C02',0,0,'[{"item":"SEC","quantity":1}]','{}');
+        """)
+        result = self.ledger("3")
+        self.assertEqual(
+            result["lines"],
+            [
+                {
+                    "kind": "Barter",
+                    "source": "PEA",
+                    "gold": 0,
+                    "ap": 0,
+                    "stock": [{"item": "PEA", "quantity": -1}, {"item": "ECH", "quantity": 1}],
+                },
+                {
+                    "kind": "Gift",
+                    "source": "C02",
+                    "gold": 0,
+                    "ap": 0,
+                    "stock": [{"item": "SEC", "quantity": 1}],
+                },
+            ],
+        )
+        self.assertEqual((result["revenue"], result["purchases"], result["closing"]), (0, 0, 115))
 
 
 class BookTest(unittest.TestCase):

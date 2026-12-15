@@ -817,6 +817,8 @@ def places_left(letters: list[dict[str, Any]]) -> int:
 
 def current_letters(
     conn: sqlite3.Connection,
+    *,
+    include_order: str | None = None,
 ) -> tuple[sqlite3.Row, dict[str, Any], list[dict[str, Any]]]:
     world = conn.execute(
         """SELECT w.*, p.revision FROM profile p JOIN worlds w ON w.id=p.current_run
@@ -825,7 +827,7 @@ def current_letters(
     if world is None:
         raise Fail("Start or continue a world first.")
     catalog = load_catalog(world["content_version"])
-    letters = read_letters(conn, world["id"], catalog)
+    letters = read_letters(conn, world["id"], catalog, include_order=include_order)
     return world, catalog, letters
 
 
@@ -1197,8 +1199,9 @@ class Loom:
         return {**score, "missing": missing, "reason": reason, "canWeave": reason is None}, counts
 
 
-def read_loom(conn: sqlite3.Connection, order: str) -> Loom:
-    world, catalog, letters = current_letters(conn)
+def read_loom(conn: sqlite3.Connection, order: str, *, committing: bool = False) -> Loom:
+    # A closed offer is hidden from queries, but its status still matters for E06.
+    world, catalog, letters = current_letters(conn, include_order=order if committing else None)
     letter = find_letter(letters, order) if order else None
     stock = dict(conn.execute("SELECT item, quantity FROM stock WHERE run=?", (world["id"],)))
     known = {
@@ -1334,7 +1337,7 @@ def craft(
     order, slots = fields["order"], fields["slots"]
     if profile["phase"] == "night":
         raise Fail("You cannot do that in this part of the day.")
-    loom = read_loom(conn, order)
+    loom = read_loom(conn, order, committing=True)
     if blocked := loom.unavailable():
         raise Fail(blocked)
     score, counts = loom.evaluate(slots)
@@ -1343,7 +1346,7 @@ def craft(
 
     conn.execute(
         """INSERT INTO recipes(run,slots,pinned) VALUES (?,?,0)
-                    ON CONFLICT(run,slots) DO NOTHING""",
+           ON CONFLICT(run,slots) DO NOTHING""",
         (run, slots),
     )
     recipe = conn.execute(
@@ -1351,7 +1354,7 @@ def craft(
     ).fetchone()[0]
     conn.execute(
         """INSERT INTO dreams(run,commission,recipe,traits,match,day)
-                    VALUES (?,?,?,?,?,?)""",
+           VALUES (?,?,?,?,?,?)""",
         (run, order, recipe, json.dumps(score["traits"]), score["match"], day),
     )
     conn.execute("UPDATE commissions SET status='crafted' WHERE run=? AND id=?", (run, order))
@@ -1370,21 +1373,25 @@ def craft(
     stock = [{"item": item, "quantity": -qty} for item, qty in counts.items()]
     conn.execute(
         """INSERT INTO ledger_lines(run,day,kind,source,gold_delta,ap_delta,stock_delta,detail)
-                    VALUES (?,?,'Weave',?,0,-1,?,'{}')""",
+           VALUES (?,?,'Weave',?,0,-1,?,'{}')""",
         (run, day, order, json.dumps(stock)),
     )
     conn.execute(
         """UPDATE drafts SET commission=NULL, slots='',
-                   selection=CASE WHEN scene IN ('03','17','18','20') THEN '' ELSE selection END
-                   WHERE run=? AND commission=?""",
+           selection=CASE WHEN scene IN ('03','17','18','20') THEN '' ELSE selection END
+           WHERE run=? AND commission=?""",
         (run, order),
     )
+    current = resume(conn, run)
+    letters = current["letters"]
+    if not isinstance(letters, list):
+        raise Fail(GENERIC_ERROR)
     return {
-        "summary": resume(conn, run)["summary"],
+        "summary": current["summary"],
         "changes": {"gold": 0, "ap": -1, "stock": stock, "discoveries": discoveries, "trust": 0},
         "dream": read_dream(conn, run, order, loom.catalog),
         "recipe": recipe,
-        "letter": find_letter(read_letters(conn, run, loom.catalog), order),
+        "letter": find_letter(letters, order),
         "reactions": score["reactions"],
     }
 

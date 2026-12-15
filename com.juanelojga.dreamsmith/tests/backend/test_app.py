@@ -94,6 +94,18 @@ class WeaveTest(unittest.TestCase):
             trick.call("receipt", app_support=self.data, params={"request_id": "woven"})["found"]
         )
 
+    def test_closed_letter_has_an_incompatible_status_but_stays_hidden_in_preview(self) -> None:
+        self.morning()
+        with sqlite3.connect(self.data / "data.db") as conn:
+            conn.execute("UPDATE commissions SET status='expired' WHERE id='2ROW'")
+        self.assertEqual(
+            self.weave(slots="?")["error"], "That step is already complete or unavailable."
+        )
+        hidden = trick.call(
+            "preview", app_support=self.data, params={"order": "2ROW", "slots": "?"}
+        )
+        self.assertEqual(hidden["error"], "That Commission is unavailable.")
+
     def test_twenty_is_legal_for_both_tiers_and_nineteen_for_experiments(self) -> None:
         self.morning()
         with sqlite3.connect(self.data / "data.db") as conn:

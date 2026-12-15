@@ -839,7 +839,7 @@ describe('Weaving through the Mock SDK', () => {
     const workshop = {
       ...resume,
       summary: { ...resume.summary, day: 3, ap: 2 },
-      letters: [rowan, { ...rowan, id: '3ROW' }],
+      letters: [rowan, { ...rowan, id: '3ROW' }, { ...rowan, id: '1ROW', status: 'expired' }],
     };
     const fields = { ...input, order, revision: 19, slots: 'OCE,MOO,OCE,MOO,OCE' };
     localStorage.setItem(
@@ -849,6 +849,7 @@ describe('Weaving through the Mock SDK', () => {
     for (const [change, message] of [
       [{ order: '', slots: '?' }, 'That Commission is unavailable.'],
       [{ slots: '?' }, 'Choose five valid slots, using a blank for an empty one.'],
+      [{ order: '1ROW', slots: '?' }, 'That step is already complete or unavailable.'],
       [{ slots: 'STA,-,-,-,-' }, 'Fill all five sockets before weaving.'],
       [{ slots: 'MOO,MOO,MOO,MOO,MOO' }, 'You do not have enough of those ingredients.'],
     ] as const)

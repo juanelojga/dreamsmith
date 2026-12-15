@@ -258,7 +258,7 @@ function weave(db: Db, current: WorkshopReply, { request_id, revision, order, sl
   if (summary?.status !== 'active') return reject('Start or continue a world first.');
   if (!summary.repaired) return reject('That part of the Workshop is still locked.');
   if (summary.phase === 'night') return reject('You cannot do that in this part of the day.');
-  const letter = workshop(db).letters.find((l) => l.id === order);
+  const letter = letters.find((l) => l.id === order);
   if (!letter) return reject('That Commission is unavailable.');
   if (letter.status !== 'accepted') return reject('That step is already complete or unavailable.');
   const score = evaluate(summary, letter, slots, db.stock);
@@ -272,7 +272,7 @@ function weave(db: Db, current: WorkshopReply, { request_id, revision, order, sl
     Math.max(0, ...dreams.map((d) => d.recipe)) + 1;
   const id = Math.max(db.count ?? 0, ...dreams.map((d) => d.id)) + 1;
   const dream = { id, order, recipe, slots, day, traits, match: match! };
-  const crafted = { ...letter, status: 'crafted' as const, dream: id };
+  const crafted = { ...letter, status: 'crafted' as const, dream: id, reply: null };
   const stock = Object.entries(score.counts).map(([item, qty]) => ({ item, quantity: -qty }));
   const known = (db.discoveries ??= []);
   const discoveries = [...new Set(reactions.map((r) => r.id))].filter((id) => !known.includes(id));

@@ -854,14 +854,21 @@ def read_ledger(conn: sqlite3.Connection, day: int) -> dict[str, Any]:
     record = conn.execute("SELECT * FROM days WHERE run=? AND day=?", (run, day)).fetchone()
     require(record is not None)
     transfers = conn.execute(
-        """SELECT kind, source, gold_delta AS gold, ap_delta AS ap, stock_delta
+        """SELECT kind, source, gold_delta AS gold, ap_delta AS ap, stock_delta, detail
            FROM ledger_lines WHERE run=? AND day=? ORDER BY id""",
         (run, day),
     )
-    lines = [
-        read_ledger_line({**row, "stock": json.loads(row["stock_delta"])}, catalog)
-        for row in transfers
-    ]
+    lines = []
+    for row in transfers:
+        line = read_ledger_line({**row, "stock": json.loads(row["stock_delta"])}, catalog)
+        if row["kind"] == "Delivery":
+            detail = json.loads(row["detail"])
+            if "dream" in detail:
+                delta = detail["influenceDelta"]
+                require(type(detail["dream"]) is int and len(delta) == len(DOMAINS))
+                require(all(type(n) in (int, float) and n >= 0 for n in delta))
+                line.update(dream=detail["dream"], influenceDelta=delta)
+        lines.append(line)
     revenue = sum(line["gold"] for line in lines if line["gold"] > 0)
     purchases = -sum(
         line["gold"] for line in lines if line["gold"] < 0 and line["kind"] != "Overhead"
@@ -1507,6 +1514,117 @@ def change_phase(
         "summary": {**world_summary(world), "phase": to},
         "changes": {"gold": 0, "ap": 0, "stock": [], "discoveries": [], "trust": 0},
         "outstanding": outstanding_letters(letters),
+    }
+
+
+@trick.handler("deliver")
+def deliver() -> Result:
+    request_id = trick.payload("request_id")
+    revision = trick.payload("revision", int)
+    order = trick.payload("order")
+    return commit_event("deliver", request_id, revision, {"order": order}, pay_commission)
+
+
+def grant_milestones(
+    conn: sqlite3.Connection, world: sqlite3.Row, catalog: dict[str, Any]
+) -> list[dict[str, Any]]:
+    cycle = (world["id"], world["cycle"])
+    progress = conn.execute(
+        "SELECT tree_stage, deliveries, routes FROM cycles WHERE run=? AND cycle=?", cycle
+    ).fetchone()
+    routes = len(set(json.loads(progress["routes"])))
+    stages = ("locked", "rooted", "blooming")
+    stage = progress["tree_stage"]
+    gifts: list[dict[str, Any]] = []
+    for target in stages[stages.index(stage) + 1 :]:
+        rule = catalog["milestones"][target]
+        if progress["deliveries"] < rule["deliveries"] and routes < rule["routes"]:
+            break
+        gifts.extend({"item": item, "quantity": 1} for item in rule["grants"])
+        stage = target
+    if gifts:
+        conn.execute("UPDATE cycles SET tree_stage=? WHERE run=? AND cycle=?", (stage, *cycle))
+        conn.executemany(
+            """INSERT INTO stock(run,item,quantity) VALUES (?,?,1)
+               ON CONFLICT(run,item) DO UPDATE SET quantity=quantity+1""",
+            [(world["id"], gift["item"]) for gift in gifts],
+        )
+    return gifts
+
+
+def delivery_influence(catalog: dict[str, Any], visitor: str, dream: dict[str, Any]) -> list[float]:
+    primary = catalog["visitors"][visitor]["domain"]
+    # Counter breaks equal counts by first occurrence in socket order.
+    domains = Counter(catalog["ingredients"][item]["domain"] for item in dream["slots"].split(","))
+    secondary = domains.most_common(1)[0][0]
+    delta: list[float] = [0] * len(DOMAINS)
+    delta[DOMAINS.index(primary)] = dream["match"]
+    if secondary != primary:
+        delta[DOMAINS.index(secondary)] = dream["match"] / 2
+    return delta
+
+
+def pay_commission(
+    conn: sqlite3.Connection, profile: sqlite3.Row, fields: dict[str, Any]
+) -> dict[str, object]:
+    if profile["phase"] != "night":
+        raise Fail("You cannot do that in this part of the day.")
+    order = fields["order"]
+    world, catalog, letters = current_letters(conn, include_order=order)
+    letter = find_letter(letters, order)
+    if letter["status"] != "crafted":
+        raise Fail("That step is already complete or unavailable.")
+    run, day, visitor = world["id"], world["day"], letter["visitor"]
+    dream = read_dream(conn, run, order, catalog)
+    payout, trust = projection(letter, dream["match"])
+    delta = delivery_influence(catalog, visitor, dream)
+    conn.execute(
+        """UPDATE commissions SET status='delivered', delivered_day=?, payout=?
+           WHERE run=? AND id=?""",
+        (day, payout, run, order),
+    )
+    conn.execute(
+        "UPDATE visitors SET trust=trust+? WHERE run=? AND visitor=?", (trust, run, visitor)
+    )
+    conn.execute(
+        """UPDATE worlds SET gold=gold+?,
+           market_open=market_open OR EXISTS (
+               SELECT 1 FROM commissions WHERE run=? AND delivered_day IS NOT NULL AND id<>?
+           ) WHERE id=?""",
+        (payout, run, order, run),
+    )
+    cycle = (run, world["cycle"])
+    previous = conn.execute(
+        "SELECT influence FROM cycles WHERE run=? AND cycle=?", cycle
+    ).fetchone()[0]
+    totals = [a + b for a, b in zip(json.loads(previous), delta, strict=True)]
+    conn.execute(
+        "UPDATE cycles SET deliveries=deliveries+1, influence=? WHERE run=? AND cycle=?",
+        (json.dumps(totals), *cycle),
+    )
+    stock = grant_milestones(conn, world, catalog)
+    detail = {
+        "dream": dream["id"],
+        "visitor": visitor,
+        "slots": dream["slots"],
+        "influenceDelta": delta,
+    }
+    conn.execute(
+        """INSERT INTO ledger_lines(run,day,kind,source,gold_delta,ap_delta,stock_delta,detail)
+           VALUES (?,?,'Delivery',?,?,0,?,?)""",
+        (run, day, order, payout, json.dumps(stock), json.dumps(detail)),
+    )
+    return {
+        "summary": {**world_summary(world), "gold": world["gold"] + payout},
+        "changes": {"gold": payout, "ap": 0, "stock": stock, "discoveries": [], "trust": trust},
+        "letter": {
+            **letter,
+            "status": "delivered",
+            "payout": payout,
+            "trust": letter["trust"] + trust,
+        },
+        "payout": payout,
+        "influenceDelta": delta,
     }
 
 

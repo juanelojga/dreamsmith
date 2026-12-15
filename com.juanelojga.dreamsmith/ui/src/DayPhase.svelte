@@ -58,6 +58,18 @@
             {names[letter.visitor].name} · {letter.status === 'crafted'
               ? 'Ready to deliver'
               : 'Needs weaving'}
+            {#if night && letter.status === 'crafted'}
+              <div>
+                <button
+                  type="button"
+                  class="pana-button pana-button--primary"
+                  aria-label={'Review ' + names[letter.visitor].name + '’s dream'}
+                  onclick={() => mail(letter.id)}
+                >
+                  {compact ? 'Review' : 'Review delivery'}
+                </button>
+              </div>
+            {/if}
           </li>
         {/each}
       </ul>

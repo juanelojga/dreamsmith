@@ -1,5 +1,6 @@
 import { Loom } from './loom.svelte';
 import {
+  deliverEvent,
   phaseEvent,
   type Phase,
   draftEvent,
@@ -577,6 +578,23 @@ export class Workshop {
     );
   }
 
+  async deliver(reviewed: CommissionReply) {
+    if (
+      this.decisionPending ||
+      this.terms !== reviewed ||
+      this.order !== reviewed.letter.id ||
+      this.view?.workshop.summary?.phase !== 'night' ||
+      reviewed.letter.status !== 'crafted' ||
+      !reviewed.dream ||
+      reviewed.projectedPayout === null ||
+      reviewed.trustDelta === null
+    )
+      return;
+    const intent = this.reviewedIntent(reviewed);
+    if (intent)
+      await this.submit(deliverEvent, { ...intent, order: reviewed.letter.id }, this.api.deliver);
+  }
+
   async decide(reviewed: CommissionReply, choice: Decision['choice']) {
     if (this.decisionPending || this.terms !== reviewed || this.order !== reviewed.letter.id)
       return;
@@ -724,7 +742,7 @@ export class Workshop {
         }
         if (this.order && workshop.revision !== previous?.revision) {
           const keep = run === priorRun && workshop.letters.some((l) => l.id === this.order);
-          void this.inspect(keep ? this.order : null);
+          await this.inspect(keep ? this.order : null);
         }
         if (this.selection === 'morning' && run !== priorRun) void this.readBook(null);
         if (this.selection === 0 && workshop.bookCount !== previous?.bookCount)

@@ -1281,3 +1281,42 @@ it('distinguishes a recovered night receipt from a later return in chat', async 
   );
   expect(screen.getByRole('heading', { name: 'Day 1 · afternoon' })).toBeTruthy();
 });
+
+it('holds a crafted dream for free or delivers it once after a lost reply', async () => {
+  const api = createApi(Trick({ id }));
+  localStorage.setItem(
+    'mock-' + id,
+    JSON.stringify({
+      workshop: {
+        ...resume,
+        summary: { ...weave.summary, phase: 'night' },
+        letters: [weave.letter],
+      },
+      count: 1,
+      dreams: [{ ...weave.dream, run: 1 }],
+    }),
+  );
+  const send = api.deliver;
+  const paid = vi.spyOn(api, 'deliver').mockImplementationOnce(async (fields) => {
+    await send(fields);
+    throw new Error('Lost response');
+  });
+  render(App, { api });
+  await inspect('Continue');
+  await inspect('Review Orion’s dream');
+  expect(await screen.findByText(/Projected payout · 99 G/)).toBeTruthy();
+  expect(screen.getByText(/A brass compass/)).toBeTruthy();
+  await inspect('Hold');
+  expect(paid).not.toHaveBeenCalled();
+  await inspect('Review Orion’s dream');
+  await inspect('Deliver');
+  const paidLetter = await screen.findByText(/Paid · 99 G · Trust 8/);
+  await waitFor(() => expect(document.activeElement).toBe(paidLetter));
+  expect(screen.getByText(/Reply due at dawn/)).toBeTruthy();
+  expect(screen.getByText(/Harmony \+92/)).toBeTruthy();
+  expect(paid).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: 'Deliver' })).toBeNull();
+  await inspect('Workshop');
+  expect(await screen.findByText(/Crafting reopens at dawn/)).toBeTruthy();
+  expect((await api.workshop()).summary?.gold).toBe(219);
+});

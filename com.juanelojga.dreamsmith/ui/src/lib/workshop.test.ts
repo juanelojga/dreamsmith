@@ -631,3 +631,28 @@ it('recovers a lost phase change once without sending a stale return', async () 
   });
   expect(attempts).toHaveBeenCalledTimes(1);
 });
+
+it('requires the reviewed Commission before sending a delivery', async () => {
+  const id = 'com.juanelojga.dreamsmith';
+  const api = createApi(Trick({ id }));
+  const room = new Workshop(api);
+  const send = vi.spyOn(api, 'deliver');
+  const woven = (await import('../../../tests/weave.json')).default;
+  localStorage.setItem(
+    'mock-' + id,
+    JSON.stringify({
+      workshop: {
+        ...resume,
+        summary: { ...woven.summary, phase: 'night' },
+        letters: [woven.letter],
+      },
+      dreams: [{ run: 1, ...woven.dream }],
+    }),
+  );
+  await room.refresh();
+  await room.inspect('1ORI');
+  const review = room.terms!;
+  await room.inspect(null);
+  await room.deliver(review);
+  expect(send).not.toHaveBeenCalled();
+});

@@ -36,6 +36,15 @@ export interface Draft {
   tree: string;
 }
 
+export const deliverEvent = 'deliver';
+export type Deliver = { request_id: string; revision: number; order: string };
+export interface DeliverReply extends WorkshopEvent {
+  summary: Summary;
+  letter: Letter;
+  payout: number;
+  influenceDelta: number[];
+}
+
 export const phaseEvent = 'phase';
 export type Phase = { request_id: string; revision: number; to: 'afternoon' | 'night' };
 export interface PhaseReply extends WorkshopEvent {
@@ -207,10 +216,17 @@ export interface EventResult extends Result {
   summary?: Summary | null;
   letter?: Letter;
   placesLeft?: number;
+  influenceDelta?: number[];
   settings?: Settings;
   dream?: { id: number; slots: string; match: number };
   reactions?: Reaction[];
-  changes?: { gold: number; ap: number; discoveries?: string[] };
+  changes?: {
+    gold: number;
+    ap: number;
+    trust?: number;
+    stock?: { item: string; quantity: number }[];
+    discoveries?: string[];
+  };
 }
 
 export type ReceiptReply = Result & { revision: number } & (
@@ -329,6 +345,7 @@ export function createApi(trick: TrickSdk) {
     saveDraft: (input: SaveDraft) => call(trick.sendEvent<SaveDraftReply>(draftEvent, input)),
     weave: (input: Weave) => call(trick.sendEvent<WeaveReply>(weaveEvent, input)),
     phase: (input: Phase) => call(trick.sendEvent<PhaseReply>(phaseEvent, input)),
+    deliver: (input: Deliver) => call(trick.sendEvent<DeliverReply>(deliverEvent, input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

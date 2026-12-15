@@ -920,3 +920,40 @@ describe('Phase changes through the Mock SDK', () => {
     expect(await api.workshop()).toEqual(workshop);
   });
 });
+
+it('delivers a reviewed dream once and keeps its reply hidden until dawn', async () => {
+  const id = 'com.juanelojga.dreamsmith';
+  const api = createApi(Trick({ id }));
+  localStorage.setItem(
+    'mock-' + id,
+    JSON.stringify({
+      count: 1,
+      workshop: {
+        ...resume,
+        summary: { ...weave.summary, phase: 'night' },
+        letters: [weave.letter],
+      },
+      dreams: [{ ...weave.dream, run: 1 }],
+    }),
+  );
+  const intent = { request_id: 'paid', revision: 19, order: '1ORI' };
+  await expect(api.deliver({ ...intent, order: 'unknown' })).rejects.toThrow(
+    'That Commission is unavailable.',
+  );
+  const reply = await api.deliver(intent);
+  expect(reply).toMatchObject({
+    payout: 99,
+    revision: 20,
+    changes: { trust: 8, gold: 99 },
+    letter: { status: 'delivered', trust: 8, reply: null },
+    influenceDelta: [0, 0, 0, 0, 92, 0],
+  });
+  expect(await api.deliver(intent)).toEqual(reply);
+  await expect(api.deliver({ ...intent, request_id: 'again', revision: 20 })).rejects.toThrow(
+    'That step is already complete or unavailable.',
+  );
+  expect(await api.workshop()).toMatchObject({
+    summary: { gold: 219 },
+    influence: [0, 0, 0, 0, 92, 0],
+  });
+});

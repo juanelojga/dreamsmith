@@ -71,3 +71,83 @@ class DeliveryProjectionTest(unittest.TestCase):
         self.assert_projection("3MER", match=35, payout=85, trust_delta=-2)
         self.mark_crafted_letters_late()
         self.assert_projection("3MER", match=35, payout=77, trust_delta=-2)
+
+    def deliver(self, order: str, revision: int) -> dict[str, object]:
+        return trick.call(
+            "deliver",
+            app_support=self.data,
+            payload={
+                "request_id": order,
+                "revision": revision,
+                "order": order,
+            },
+        )
+
+    def test_two_paths_to_the_tree_never_repeat_gifts(self) -> None:
+        with closing(sqlite3.connect(self.data / "data.db")) as conn:
+            conn.executescript("""
+                UPDATE worlds SET market_open=0;
+                UPDATE cycles SET deliveries=2;
+                INSERT INTO commissions VALUES (1,'1ORI','ORI',1,'resolved',0,1,99,'First reply');
+                INSERT INTO commissions VALUES (1,'2ORI','ORI',2,'resolved',0,2,99,'Second reply');
+            """)
+        keeper = self.deliver("3KEE", 1)
+        self.assertEqual(keeper["influenceDelta"], [0, 0, 42.5, 85, 0, 0])
+        self.assertEqual(
+            keeper["changes"],
+            {
+                "gold": 203,
+                "ap": 0,
+                "trust": 6,
+                "discoveries": [],
+                "stock": [{"item": item, "quantity": 1} for item in ("SEC", "SEE", "PRO")],
+            },
+        )
+        self.assertIn("rooted", trick.call("workshop", app_support=self.data)["unlocks"])
+        clock = self.deliver("3CLK", 2)
+        self.assertEqual(clock["influenceDelta"], [32.5, 0, 0, 0, 65, 0])
+        self.assertEqual(
+            clock["changes"], {"gold": 81, "ap": 0, "trust": 0, "discoveries": [], "stock": []}
+        )
+        merchant = self.deliver("3MER", 3)
+        self.assertEqual(
+            merchant["changes"],
+            {
+                "gold": 85,
+                "ap": 0,
+                "trust": -2,
+                "discoveries": [],
+                "stock": [{"item": "MID", "quantity": 1}],
+            },
+        )
+        after = trick.call("workshop", app_support=self.data)
+        self.assertIn("blooming", after["unlocks"])
+        self.assertNotIn("rooted", after["unlocks"])
+        self.assertEqual(after["influence"], [32.5, 0, 60, 85, 65, 35])
+        self.assertEqual(len(trick.call("supplies", app_support=self.data)["reserve"]), 7)
+
+    def test_tree_counts_distinct_routes_and_only_grants_each_gift_once(self) -> None:
+        with closing(sqlite3.connect(self.data / "data.db")) as conn, conn:
+            conn.execute("""UPDATE cycles SET routes='["sea","sea"]'""")
+        self.assertTrue(self.deliver("3KEE", 1)["ok"])
+        self.assertNotIn("rooted", trick.call("workshop", app_support=self.data)["unlocks"])
+        with closing(sqlite3.connect(self.data / "data.db")) as conn, conn:
+            conn.execute("""UPDATE cycles SET routes='["sea","forest"]'""")
+        self.assertTrue(self.deliver("3CLK", 2)["ok"])
+        self.assertIn("rooted", trick.call("workshop", app_support=self.data)["unlocks"])
+        # Crossing the delivery threshold after visiting two routes gives no second grant.
+        self.assertTrue(self.deliver("3MER", 3)["ok"])
+        supply = trick.call("supplies", app_support=self.data)
+        stock = {row["item"]: row["quantity"] for row in supply["stock"]}
+        self.assertEqual([stock[item] for item in ("SEC", "SEE", "PRO", "MID")], [1, 1, 1, 0])
+
+    def test_second_lifetime_delivery_opens_market_even_in_a_new_cycle(self) -> None:
+        with closing(sqlite3.connect(self.data / "data.db")) as conn:
+            conn.executescript("""
+                UPDATE worlds SET market_open=0,cycle=2;
+                UPDATE cycles SET cycle=2;
+                INSERT INTO commissions VALUES (1,'1ORI','ORI',1,'resolved',0,1,99,'First reply');
+            """)
+        self.mark_crafted_letters_late()
+        self.assertEqual(self.deliver("3MER", 1)["payout"], 77)
+        self.assertIn("market", trick.call("workshop", app_support=self.data)["unlocks"])

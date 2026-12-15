@@ -1017,6 +1017,37 @@ class LedgerTest(unittest.TestCase):
         with closing(sqlite3.connect(self.data / "data.db")) as conn:
             conn.executescript(script)
 
+    def test_ledger_traces_late_payout_and_influence_to_the_woven_dream(self) -> None:
+        trick.call("new_game", app_support=self.data, payload=START)
+        rowan_morning(self.data)
+        self.seed("DROP TRIGGER no_discovery; UPDATE commissions SET late=1 WHERE id='2ROW';")
+        for revision, (name, params) in enumerate(
+            [
+                ("weave", {"order": "2ROW", "slots": "MOO,OCE,ORC,MEL,STA"}),
+                ("phase", {"to": "night"}),
+                ("deliver", {"order": "2ROW"}),
+            ],
+            1,
+        ):
+            result = trick.call(
+                name,
+                app_support=self.data,
+                payload={"request_id": name, "revision": revision, **params},
+            )
+            self.assertTrue(result["ok"], result)
+        self.assertEqual(
+            self.ledger("3")["lines"][-1],
+            {
+                "kind": "Delivery",
+                "source": "2ROW",
+                "dream": 1,
+                "gold": 124,
+                "ap": 0,
+                "stock": [],
+                "influenceDelta": [88, 0, 0, 0, 0, 0],
+            },
+        )
+
     def test_orion_projection_keeps_opening_stock_and_ap_separate_from_gold(self) -> None:
         trick.call("new_game", app_support=self.data, payload=START)
         trick.call("repair_loom", app_support=self.data, payload=MEND)

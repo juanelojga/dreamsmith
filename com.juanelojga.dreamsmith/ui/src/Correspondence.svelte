@@ -36,6 +36,12 @@
     if (room.order === terms.letter.id) document.getElementById('recipient')?.focus();
   }
 
+  async function deliver(terms: CommissionReply) {
+    await room.deliver(terms);
+    await tick();
+    if (room.order === terms.letter.id) document.getElementById('delivery-result')?.focus();
+  }
+  let atNight = $derived(save.summary?.phase === 'night');
   const names: Record<string, { name: string }> = visitors;
 </script>
 
@@ -46,46 +52,69 @@
       {#if room.canDecline}Decline closes this offer for today without losing trust.{/if}
     </p>
   {/if}
-  <div class="actions">
-    <button
-      id="letter-loom"
-      type="button"
-      class="pana-button pana-button--secondary"
-      onclick={() => openLoom(terms.letter.id)}
-    >
-      Preview at Loom
-    </button>
-    {#if terms.canAccept}
+  {#if atNight && terms.letter.status === 'crafted'}
+    <p>Delivery frees a place and ends crafting until dawn. Hold keeps the dream on this letter.</p>
+    <div class="actions">
       <button
         type="button"
         class="pana-button pana-button--primary"
         data-pana-haptic="press"
         disabled={room.decisionPending}
-        onclick={() => decide(terms, 'accept')}
+        onclick={() => deliver(terms)}
       >
-        Accept
+        Deliver
       </button>
-    {/if}
-    {#if terms.letter.status === 'available'}<button
-        type="button"
-        id="later"
-        class="pana-button pana-button--secondary"
-        onclick={() => mail(null)}
-      >
-        Later
-      </button>{/if}
-    {#if room.canDecline}
       <button
         type="button"
-        class="pana-button pana-button--ghost"
-        data-pana-haptic="press"
-        disabled={room.decisionPending}
-        onclick={() => decide(terms, 'decline')}
+        class="pana-button pana-button--secondary"
+        disabled={room.spendingFrozen}
+        onclick={leave}
       >
-        Decline
+        Hold
       </button>
-    {/if}
-  </div>
+    </div>
+  {:else}
+    <div class="actions">
+      <button
+        id="letter-loom"
+        type="button"
+        class="pana-button pana-button--secondary"
+        onclick={() => openLoom(terms.letter.id)}
+      >
+        Preview at Loom
+      </button>
+      {#if terms.canAccept}
+        <button
+          type="button"
+          class="pana-button pana-button--primary"
+          data-pana-haptic="press"
+          disabled={room.decisionPending}
+          onclick={() => decide(terms, 'accept')}
+        >
+          Accept
+        </button>
+      {/if}
+      {#if terms.letter.status === 'available'}<button
+          type="button"
+          id="later"
+          class="pana-button pana-button--secondary"
+          onclick={() => mail(null)}
+        >
+          Later
+        </button>{/if}
+      {#if room.canDecline}
+        <button
+          type="button"
+          class="pana-button pana-button--ghost"
+          data-pana-haptic="press"
+          disabled={room.decisionPending}
+          onclick={() => decide(terms, 'decline')}
+        >
+          Decline
+        </button>
+      {/if}
+    </div>
+  {/if}
 {/snippet}
 
 <div class="desk" class:reading={room.order !== null}>
@@ -161,7 +190,7 @@
           </div>
         </div>
       {/if}
-      {#if room.terms?.letter.status !== 'available'}
+      {#if room.terms?.letter.status !== 'available' && !(atNight && room.terms?.letter.status === 'crafted')}
         <div class="actions">
           <button
             type="button"

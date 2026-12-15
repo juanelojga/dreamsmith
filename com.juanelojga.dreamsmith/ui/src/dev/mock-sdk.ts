@@ -6,11 +6,14 @@
 import { readPreview, payout, evaluate } from './preview';
 import { readSupplies } from './supplies';
 import { validDream } from './dream';
-import { freePlaces } from '../lib/counter';
+import { nightLocked, needsLesson, phaseTarget } from '../lib/phase';
+import { freePlaces, outstanding } from '../lib/counter';
 import { visitors, fees, domains, ingredients, routes } from '../../../backend/catalog-1.json';
 import { starterStock } from '../lib/starters';
 import { heading, publicPage, readable } from './book';
 import type {
+  Phase,
+  PhaseReply,
   Weave,
   WeaveReply,
   SaveDraft,
@@ -34,7 +37,8 @@ import type {
 } from '../lib/api';
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 
-type EventInput = Preferences | NewGame | RepairLoom | AskClue | Decision | SaveDraft | Weave;
+type EventInput =
+  Phase | Preferences | NewGame | RepairLoom | AskClue | Decision | SaveDraft | Weave;
 
 interface Db {
   count: number;
@@ -92,6 +96,7 @@ const common = {
   revision: 'a whole number',
 };
 const schemas = {
+  phase: { ...common, to: 'text' } satisfies Record<keyof Phase, string>,
   weave: { ...common, order: 'text', slots: 'text' } satisfies Record<keyof Weave, string>,
   save_draft: {
     ...common,
@@ -311,9 +316,33 @@ function weave(db: Db, current: WorkshopReply, { request_id, revision, order, sl
 function applyEvent(current: WorkshopReply, payload: Exclude<EventInput, SaveDraft | Weave>) {
   if ('replace' in payload) return startWorkshop(current, payload);
   if ('music' in payload) return savePreferences(current, payload);
+  if ('to' in payload) return changePhase(current, payload);
   if ('choice' in payload) return decide(current, payload);
   if ('order' in payload) return askClue(current, payload);
   return repairLoom(current, payload);
+}
+
+function changePhase(current: WorkshopReply, { request_id, to }: Phase) {
+  const { summary, letters } = current;
+  if (summary?.status !== 'active') return reject('Start or continue a world first.');
+  if (!summary.repaired) return reject('That part of the Workshop is still locked.');
+  if (to === 'night' && needsLesson(current)) return reject("Finish Orion's lesson first.");
+  if (to !== phaseTarget(summary.phase) || nightLocked(current))
+    return reject('You cannot do that in this part of the day.');
+  const result = {
+    ok: true,
+    request_id,
+    revision: current.revision + 1,
+    summary: { ...summary, phase: to },
+    changes: { gold: 0, ap: 0, stock: [], discoveries: [], trust: 0 },
+    outstanding: outstanding(letters),
+  } satisfies PhaseReply;
+  let nextStep = current.nextStep;
+  if (summary.day > 1)
+    nextStep = to === 'night' ? "Review tonight's ledger." : 'Read your letters in Correspondence.';
+  else if (!needsLesson(current))
+    nextStep = to === 'night' ? "Deliver Orion's dream." : "Begin night to deliver Orion's dream.";
+  return { ok: true as const, result, updated: { nextStep } };
 }
 
 function askable(letter: Letter) {
@@ -612,6 +641,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     decide: (db, input) => commit(db, 'decide', input),
     save_draft: (db, input) => commit(db, 'save_draft', input),
     weave: (db, input) => commit(db, 'weave', input),
+    phase: (db, input) => commit(db, 'phase', input),
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
 };

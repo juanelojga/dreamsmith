@@ -1,5 +1,7 @@
 import { Loom } from './loom.svelte';
 import {
+  phaseEvent,
+  type Phase,
   draftEvent,
   weaveEvent,
   type Weave,
@@ -366,6 +368,11 @@ export class Workshop {
         { ...intent, replace: reviewed.summary !== null },
         this.api.newGame,
       );
+  }
+
+  async changePhase(reviewed: WorkshopReply, to: Phase['to']) {
+    const intent = this.reviewedIntent(reviewed);
+    if (intent) await this.submit(phaseEvent, { ...intent, to }, this.api.phase);
   }
 
   async repairLoom(reviewed: WorkshopReply) {

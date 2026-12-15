@@ -871,3 +871,52 @@ describe('Weaving through the Mock SDK', () => {
     expect((await api.supplies()).stock.some((row) => row.quantity)).toBe(false);
   });
 });
+
+describe('Phase changes through the Mock SDK', () => {
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  const night = { request_id: 'begin', revision: 4, to: 'night' } as const;
+  afterEach(() => localStorage.clear());
+
+  it('requires Orion’s dream, keeps the counter intact and replays the first night', async () => {
+    await api.newGame({ request_id: 'new', revision: 0, replace: false });
+    await expect(api.phase({ ...night, revision: 1 })).rejects.toThrow(
+      'That part of the Workshop is still locked.',
+    );
+    await api.repairLoom({ request_id: 'mend', revision: 1 });
+    await api.decide({ request_id: 'accept', revision: 2, order: '1ORI', choice: 'accept' });
+    await expect(api.phase({ ...night, revision: 3 })).rejects.toThrow(
+      "Finish Orion's lesson first.",
+    );
+    await api.weave({ request_id: 'woven', revision: 3, order: '1ORI', slots: weave.dream.slots });
+    const before = await api.workshop();
+    const result = await api.phase(night);
+    expect(result).toEqual({
+      ok: true,
+      request_id: 'begin',
+      revision: 5,
+      summary: { ...weave.summary, phase: 'night' },
+      changes: { gold: 0, ap: 0, stock: [], discoveries: [], trust: 0 },
+      outstanding: [{ ...weave.letter, dream: 1 }],
+    });
+    expect((await api.workshop()).nextStep).toBe("Deliver Orion's dream.");
+    await api.phase({ request_id: 'return', revision: 5, to: 'afternoon' });
+    expect(await api.phase(night)).toEqual(result);
+    expect(await api.workshop()).toEqual({ ...before, revision: 6 });
+  });
+
+  it('locks the return after the first delivery, even on a fresh read', async () => {
+    const workshop = {
+      ...resume,
+      summary: { ...resume.summary, day: 3, phase: 'night' },
+      letters: [
+        { ...weave.letter, id: '3ROW', visitor: 'ROW', status: 'delivered' },
+        ...resume.letters,
+      ],
+    };
+    localStorage.setItem('mock-' + api.trickId, JSON.stringify({ workshop, count: 1 }));
+    await expect(api.phase({ request_id: 'back', revision: 19, to: 'afternoon' })).rejects.toThrow(
+      'You cannot do that in this part of the day.',
+    );
+    expect(await api.workshop()).toEqual(workshop);
+  });
+});

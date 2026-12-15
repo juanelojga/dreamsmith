@@ -606,3 +606,28 @@ it('finishes the checkpoint before review and uses one intent through a retry an
   expect(room.supplies?.stock.filter((row) => row.quantity)).toHaveLength(6);
   expect(calls).toHaveBeenCalledTimes(2);
 });
+
+it('recovers a lost phase change once without sending a stale return', async () => {
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  localStorage.setItem('mock-' + api.trickId, JSON.stringify({ workshop: resume, count: 1 }));
+  const room = new Workshop(api);
+  await room.refresh();
+  const send = api.phase;
+  const attempts = vi.spyOn(api, 'phase').mockImplementationOnce(async (fields) => {
+    await send(fields);
+    throw new Error('Lost reply');
+  });
+  await Promise.all([room.changePhase(saved, 'afternoon'), room.changePhase(saved, 'afternoon')]);
+  expect(room.recovery).toMatchObject({ phase: 'confirmed', event: 'phase', recovered: true });
+  expect(room.view?.workshop).toEqual({
+    ...saved,
+    revision: 20,
+    summary: { ...saved.summary, phase: 'afternoon' },
+  });
+  await room.changePhase(saved, 'afternoon');
+  expect(room.recovery).toMatchObject({
+    phase: 'failed',
+    message: 'The Workshop changed. Review it and try again.',
+  });
+  expect(attempts).toHaveBeenCalledTimes(1);
+});

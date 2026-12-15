@@ -60,6 +60,10 @@
         "slots": "string"
       },
       "handler": "scripts/run.sh"
+    },
+    "phase": {
+      "schema": { "request_id": "string", "revision": "integer", "to": "string" },
+      "handler": "scripts/run.sh"
     }
   },
   "queries": {

@@ -9,9 +9,14 @@
   let {
     save,
     openLetters,
+    openLedger,
     browse,
-  }: { browse: (place: SupplyPlace) => void; openLetters: () => void; save: WorkshopReply } =
-    $props();
+  }: {
+    browse: (place: SupplyPlace) => void;
+    openLetters: () => void;
+    openLedger: () => void;
+    save: WorkshopReply;
+  } = $props();
   let repaired = $derived(save.summary?.repaired);
   let stations = $derived([
     ['wrench-01', 'Loom', repaired ? 'Shuttle mended' : 'The shuttle needs mending'],
@@ -32,7 +37,13 @@
       save.unlocks.includes('map') ? 'Three routes open' : 'Opens after Orion’s first reply',
     ],
     ...(save.unlocks.includes('stall') ? [['archive-02', 'Stall', 'Prices and exchanges']] : []),
-    ['clipboard', 'Ledger', 'Gold, supplies and the day’s work'],
+    [
+      'clipboard',
+      'Ledger',
+      save.summary?.phase === 'night'
+        ? 'Gold, supplies and the day’s work'
+        : 'Review the day’s work at night',
+    ],
   ]);
   let destinationsByStation = $derived<Record<string, SupplyPlace['scene'] | undefined>>({
     Loom: 'loom',
@@ -83,14 +94,15 @@
       {@const index = destinations.indexOf(title)}
       {@const key = save.settings.keys[index]}
       {@const scene = destinationsByStation[title]}
-      {#if repaired && (title === 'Correspondence' || scene)}
+      {@const ledger = title === 'Ledger' && save.summary?.phase === 'night'}
+      {#if repaired && (title === 'Correspondence' || scene || ledger)}
         <li>
           <button
             type="button"
             class="pana-list__item pana-list__item--emphasized"
-            id={key ? 'station-' + index : (scene ?? 'letters')}
+            id={key ? 'station-' + index : (scene ?? (ledger ? 'ledger' : 'letters'))}
             aria-keyshortcuts={key}
-            onclick={scene ? () => browse({ scene }) : openLetters}
+            onclick={scene ? () => browse({ scene }) : ledger ? openLedger : openLetters}
           >
             {@render stationLabel()}
             {#if key}<span class="key-label" class:optional={!save.settings.labels}>

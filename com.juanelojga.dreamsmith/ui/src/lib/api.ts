@@ -172,22 +172,7 @@ export interface BookPage extends Celebration {
   replies: { visitor: string; text: string }[];
   recipes: { id: number; slots: string }[];
   discoveries: string[];
-  ledger: {
-    day: number;
-    opening: number;
-    revenue: number;
-    purchases: number;
-    overhead: number;
-    waived: number;
-    closing: number;
-    lines: {
-      kind: string;
-      source: string;
-      gold: number;
-      ap: number;
-      stock: { item: string; quantity: number }[];
-    }[];
-  }[];
+  ledger: (LedgerDay & { day: number })[];
   closing: number;
   forecast: {
     fits: number[];
@@ -313,6 +298,31 @@ export interface PreviewReply extends Result, Projection {
   alternatives: (Projection & { slot: number; item: string })[];
 }
 
+export interface LedgerDay {
+  opening: number;
+  revenue: number;
+  purchases: number;
+  overhead: number;
+  waived: number;
+  closing: number;
+  lines: {
+    kind: string;
+    source: string;
+    dream?: number;
+    influenceDelta?: number[];
+    gold: number;
+    ap: number;
+    stock: { item: string; quantity: number }[];
+  }[];
+}
+
+export interface LedgerReply extends Result, LedgerDay {
+  revision: number;
+  outstanding: (Letter & { onTimeFee: number; lateFee: number })[];
+  warnings: string[];
+  closed: boolean;
+}
+
 // pana:types (npm run trick:add inserts reply types above this line)
 
 export class HandlerError extends Error {}
@@ -346,6 +356,7 @@ export function createApi(trick: TrickSdk) {
     weave: (input: Weave) => call(trick.sendEvent<WeaveReply>(weaveEvent, input)),
     phase: (input: Phase) => call(trick.sendEvent<PhaseReply>(phaseEvent, input)),
     deliver: (input: Deliver) => call(trick.sendEvent<DeliverReply>(deliverEvent, input)),
+    ledger: (input: { day: string }) => call(trick.query<LedgerReply>('ledger', input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

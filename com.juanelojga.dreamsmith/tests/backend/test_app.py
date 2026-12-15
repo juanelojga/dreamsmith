@@ -9,7 +9,7 @@ from io import StringIO
 from pathlib import Path
 from typing import Any
 
-from app import read_ledger, trick
+from app import trick
 from pana_trick import Trick
 from saves import (
     ACCEPT,
@@ -1000,18 +1000,9 @@ class LedgerTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.data = Path(temp.name)
-        # Exercise Q08 through Pana without exposing the Query before delivery ships.
-        self.queries = Trick(trick.migrations)
-
-        @self.queries.handler("ledger")
-        def ledger() -> dict[str, Any]:
-            day = self.queries.param("day", int)
-            with self.queries.db() as conn:
-                conn.execute("PRAGMA query_only = ON")
-                return read_ledger(conn, day)
 
     def ledger(self, day: str) -> dict[str, Any]:
-        return self.queries.call("ledger", app_support=self.data, params={"day": day})
+        return trick.call("ledger", app_support=self.data, params={"day": day})
 
     def seed(self, script: str) -> None:
         with closing(sqlite3.connect(self.data / "data.db")) as conn:

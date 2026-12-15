@@ -30,6 +30,8 @@ Use these terms when discussing [Dreamsmith](docs/dreamsmith.md) and its Pana in
 
 **Counter place** is one of three spaces a **Commission** occupies from acceptance until delivery.
 
+**Ledger** records a **Workshop** day’s gold, ingredients and action points. It projects the balance until the day closes.
+
 **Receipt** is the record of a successful **Event**. It confirms the original outcome even after the **Workshop** changes.
 
 **Cycle** is the stretch of play from opening the **Workshop** or celebrating Midnight until the next celebration.

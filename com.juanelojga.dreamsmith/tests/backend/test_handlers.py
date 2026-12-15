@@ -932,6 +932,48 @@ class Handlers(unittest.TestCase):
             self.assertEqual(pay(**fields), {"ok": False, "error": error})
         self.assertEqual(self.run_handler("QUERY", "workshop")["summary"], expected["summary"])
 
+    def test_ledger_replies(self) -> None:
+        for fields, message in (
+            ({}, "Missing day."),
+            ({"day": "1.5"}, "day must be a whole number."),
+            ({"day": "1"}, "Start or continue a world first."),
+        ):
+            self.assertEqual(
+                self.run_handler("QUERY", "ledger", **fields), {"ok": False, "error": message}
+            )
+        for event, payload in (("new_game", START), ("repair_loom", MEND), ("decide", ACCEPT)):
+            self.assertTrue(self.run_handler("EVENT", event, **payload)["ok"])
+        before = self.run_handler("QUERY", "workshop")
+        self.assertEqual(
+            self.run_handler("QUERY", "ledger", day="2"),
+            {"ok": False, "error": "Choose a day you have reached."},
+        )
+        expected = {
+            "ok": True,
+            "revision": 3,
+            "opening": 120,
+            "closing": 120,
+            "lines": [
+                {
+                    "kind": "Start",
+                    "source": "new_game",
+                    "gold": 0,
+                    "ap": 6,
+                    "stock": FIRST["changes"]["stock"],
+                }
+            ],
+            "revenue": 0,
+            "purchases": 0,
+            "overhead": 0,
+            "waived": 5,
+            "warnings": ["1ORI"],
+            "closed": False,
+            "outstanding": [{**ACCEPTED["letter"], "onTimeFee": 70, "lateFee": 63}],
+        }
+        for _ in range(2):
+            self.assertEqual(self.run_handler("QUERY", "ledger", day="1"), expected)
+        self.assertEqual(self.run_handler("QUERY", "workshop"), before)
+
     # pana:tests (npm run trick:add inserts handler tests above this line)
 
 

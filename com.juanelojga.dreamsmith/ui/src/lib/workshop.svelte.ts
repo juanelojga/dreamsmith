@@ -638,6 +638,19 @@ export class Workshop {
     }
   }
 
+  async readLedger(day: number, revision: number) {
+    try {
+      const ledger = await this.api.ledger({ day: String(day) });
+      if (ledger.revision !== revision || this.view?.workshop.revision !== revision) {
+        if (ledger.revision > this.revision) await this.refresh();
+        throw new HandlerError(STALE);
+      }
+      return ledger;
+    } catch (error) {
+      throw new Error(readError(error), { cause: error });
+    }
+  }
+
   selection = $state<BookSelection>(null);
   book = $state.raw<BookReply | null>(null);
   bookLoading = $state(false);

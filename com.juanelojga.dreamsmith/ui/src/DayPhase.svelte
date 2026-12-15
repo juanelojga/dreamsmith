@@ -6,6 +6,7 @@
   import { needsLesson, nightLocked, phaseTarget } from './lib/phase';
   import type { Workshop } from './lib/workshop.svelte';
   import type { SupplyPlace } from './Supplies.svelte';
+  import Ledger from './Ledger.svelte';
   import Icon from './lib/Icon.svelte';
 
   let {
@@ -63,6 +64,7 @@
                 <button
                   type="button"
                   class="pana-button pana-button--primary"
+                  id={'delivery-' + letter.id}
                   aria-label={'Review ' + names[letter.visitor].name + '’s dream'}
                   onclick={() => mail(letter.id)}
                 >
@@ -118,11 +120,15 @@
         {/if}
       </button>
     {/if}
+    {#if night}
+      <Ledger {room} {save} {summary} {mail} />
+    {/if}
   </article>
 {/if}
 
 <style>
   article {
+    grid-template-columns: minmax(0, 1fr);
     display: grid;
     gap: var(--pana-space-2);
     justify-items: start;

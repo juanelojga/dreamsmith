@@ -7,8 +7,13 @@
     save,
     browse,
     openLetters,
-  }: { save: WorkshopReply; browse: (place: SupplyPlace) => void; openLetters: () => void } =
-    $props();
+    openLedger,
+  }: {
+    save: WorkshopReply;
+    browse: (place: SupplyPlace) => void;
+    openLetters: () => void;
+    openLedger: () => void;
+  } = $props();
   let sheet: HTMLDialogElement;
   function go(action: () => void) {
     window.PanaSheet.close(sheet);
@@ -44,6 +49,7 @@
         {save}
         browse={(place) => go(() => browse(place))}
         openLetters={() => go(openLetters)}
+        openLedger={() => go(openLedger)}
       />
       <button
         type="button"

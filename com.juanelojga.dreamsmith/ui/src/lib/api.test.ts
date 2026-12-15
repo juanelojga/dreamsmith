@@ -921,39 +921,83 @@ describe('Phase changes through the Mock SDK', () => {
   });
 });
 
-it('delivers a reviewed dream once and keeps its reply hidden until dawn', async () => {
-  const id = 'com.juanelojga.dreamsmith';
-  const api = createApi(Trick({ id }));
-  localStorage.setItem(
-    'mock-' + id,
-    JSON.stringify({
-      count: 1,
-      workshop: {
-        ...resume,
-        summary: { ...weave.summary, phase: 'night' },
-        letters: [weave.letter],
-      },
-      dreams: [{ ...weave.dream, run: 1 }],
-    }),
-  );
-  const intent = { request_id: 'paid', revision: 19, order: '1ORI' };
-  await expect(api.deliver({ ...intent, order: 'unknown' })).rejects.toThrow(
-    'That Commission is unavailable.',
-  );
-  const reply = await api.deliver(intent);
-  expect(reply).toMatchObject({
-    payout: 99,
-    revision: 20,
-    changes: { trust: 8, gold: 99 },
-    letter: { status: 'delivered', trust: 8, reply: null },
-    influenceDelta: [0, 0, 0, 0, 92, 0],
+describe('Delivery through the Mock SDK', () => {
+  afterEach(() => localStorage.clear());
+
+  it('delivers a reviewed dream once and keeps its reply hidden until dawn', async () => {
+    const id = 'com.juanelojga.dreamsmith';
+    const api = createApi(Trick({ id }));
+    localStorage.setItem(
+      'mock-' + id,
+      JSON.stringify({
+        count: 1,
+        workshop: {
+          ...resume,
+          summary: { ...weave.summary, phase: 'night' },
+          letters: [weave.letter],
+        },
+        dreams: [{ ...weave.dream, run: 1 }],
+      }),
+    );
+    const intent = { request_id: 'paid', revision: 19, order: '1ORI' };
+    await expect(api.deliver({ ...intent, order: 'unknown' })).rejects.toThrow(
+      'That Commission is unavailable.',
+    );
+    const reply = await api.deliver(intent);
+    expect(reply).toMatchObject({
+      payout: 99,
+      revision: 20,
+      changes: { trust: 8, gold: 99 },
+      letter: { status: 'delivered', trust: 8, reply: null },
+      influenceDelta: [0, 0, 0, 0, 92, 0],
+    });
+    expect(await api.deliver(intent)).toEqual(reply);
+    await expect(api.deliver({ ...intent, request_id: 'again', revision: 20 })).rejects.toThrow(
+      'That step is already complete or unavailable.',
+    );
+    expect(await api.workshop()).toMatchObject({
+      summary: { gold: 219 },
+      influence: [0, 0, 0, 0, 92, 0],
+    });
   });
-  expect(await api.deliver(intent)).toEqual(reply);
-  await expect(api.deliver({ ...intent, request_id: 'again', revision: 20 })).rejects.toThrow(
-    'That step is already complete or unavailable.',
-  );
-  expect(await api.workshop()).toMatchObject({
-    summary: { gold: 219 },
-    influence: [0, 0, 0, 0, 92, 0],
+});
+
+describe('Daily ledger through the Mock SDK', () => {
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  afterEach(() => localStorage.clear());
+
+  it('compares fees without changing the Workshop or counting a replay twice', async () => {
+    await expect(api.ledger({ day: '1.5' })).rejects.toThrow('day must be a whole number.');
+    await expect(api.ledger({ day: '1' })).rejects.toThrow('Start or continue a world first.');
+    await api.newGame({ request_id: 'new', revision: 0, replace: false });
+    await expect(api.ledger({ day: '2' })).rejects.toThrow('Choose a day you have reached.');
+    await api.repairLoom({ request_id: 'mend', revision: 1 });
+    await api.decide({ request_id: 'accept', revision: 2, order: '1ORI', choice: 'accept' });
+    const firstDay = { day: '1' };
+    expect((await api.ledger(firstDay)).outstanding).toEqual([
+      { ...accepted.letter, onTimeFee: 70, lateFee: 63 },
+    ]);
+    const input = { request_id: 'woven', revision: 3, order: '1ORI', slots: weave.dream.slots };
+    await api.weave(input);
+    await api.weave(input);
+    const before = await api.workshop();
+    expect(await api.ledger(firstDay)).toEqual({
+      ok: true,
+      revision: 4,
+      opening: 120,
+      closing: 120,
+      revenue: 0,
+      purchases: 0,
+      overhead: 0,
+      waived: 5,
+      closed: false,
+      lines: [
+        { kind: 'Start', source: 'new_game', gold: 0, ap: 6, stock: first.changes.stock },
+        { kind: 'Weave', source: '1ORI', gold: 0, ap: -1, stock: weave.changes.stock },
+      ],
+      warnings: ['1ORI'],
+      outstanding: [{ ...weave.letter, dream: 1, onTimeFee: 99, lateFee: 89 }],
+    });
+    expect(await api.workshop()).toEqual(before);
   });
 });

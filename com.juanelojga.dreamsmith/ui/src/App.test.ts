@@ -1319,4 +1319,80 @@ it('holds a crafted dream for free or delivers it once after a lost reply', asyn
   await inspect('Workshop');
   expect(await screen.findByText(/Crafting reopens at dawn/)).toBeTruthy();
   expect((await api.workshop()).summary?.gold).toBe(219);
+  await fireEvent.click(await screen.findByText('Transfers · 1'));
+  expect(screen.getByText('Delivery · Orion')).toBeTruthy();
+  expect(screen.getByText(/Dream #7.*92 Harmony/)).toBeTruthy();
+});
+
+it('compares late fees, reads a closed day and returns to the selected letter without closing', async () => {
+  const workshop = {
+    ...resume,
+    summary: { ...resume.summary, day: 3, phase: 'night' },
+    letters: [
+      { ...weave.letter, id: '2ROW', visitor: 'ROW', fee: 100, dueDay: 3 },
+      { ...resume.letters[0], id: '3ELA', visitor: 'ELA', fee: 100, dueDay: 3 },
+    ],
+    nextStep: "Review tonight's ledger.",
+  };
+  localStorage.setItem(
+    'mock-' + id,
+    JSON.stringify({
+      count: 1,
+      workshop,
+      dreams: [{ ...weave.dream, run: 2, order: '2ROW', match: 88 }],
+      closedDays: {
+        2: {
+          opening: 219,
+          closing: 120,
+          overhead: 0,
+          waived: 5,
+          revenue: 0,
+          purchases: 99,
+          lines: [
+            {
+              kind: 'Purchase',
+              source: 'MOO',
+              gold: -99,
+              ap: 0,
+              stock: [{ item: 'MOO', quantity: 11 }],
+            },
+          ],
+        },
+      },
+    }),
+  );
+  open();
+  await inspect('Continue');
+  expect(await screen.findByText('Projected close · 115 G')).toBeTruthy();
+  expect(screen.getByText(/Fee · 138 G on time · 124 G late/)).toBeTruthy();
+  expect(screen.getByText(/Base fee · 100 G on time · 90 G late/)).toBeTruthy();
+  expect(screen.getByText(/Newly late.*Rowan.*Elara/)).toBeTruthy();
+  await inspect('Previous day');
+  expect(await screen.findByText('Final close · 120 G')).toBeTruthy();
+  expect(screen.queryByText(/Newly late/)).toBeNull();
+  await fireEvent.click(screen.getByText('Transfers · 1'));
+  expect(screen.getByText(/\+11 Moonlight Fragment/)).toBeTruthy();
+  await inspect('Tonight');
+  await inspect('Return to Rowan’s letter');
+  expect(await screen.findByText('88% match')).toBeTruthy();
+  expect(await createApi(Trick({ id })).workshop()).toEqual(workshop);
+});
+
+it('opens tonight’s ledger from Stations, retries a failed read and refreshes after a chat change', async () => {
+  const night = { ...resume, summary: { ...resume.summary, day: 3, phase: 'night' }, letters: [] };
+  save(night, 0);
+  const api = createApi(Trick({ id }));
+  vi.spyOn(api, 'ledger').mockRejectedValueOnce(new Error('offline'));
+  render(App, { api });
+  await inspect(/^Ledger/);
+  expect(await screen.findByText('Ledger unavailable')).toBeTruthy();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Night ledger' })),
+  );
+  await inspect('Retry ledger');
+  expect(await screen.findByText('Projected close · 115 G')).toBeTruthy();
+  save({ ...night, revision: 20, summary: { ...night.summary, gold: 2 } }, 0);
+  changed();
+  expect(await screen.findByText('Projected close · 0 G')).toBeTruthy();
+  expect(screen.getByText('Overhead · 3 G waived')).toBeTruthy();
 });

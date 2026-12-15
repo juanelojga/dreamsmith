@@ -1628,6 +1628,14 @@ def pay_commission(
     }
 
 
+@trick.handler("ledger")
+def ledger() -> Result:
+    day = trick.param("day", int)
+    with trick.db() as conn:
+        conn.execute("PRAGMA query_only = ON")
+        return read_ledger(conn, day)
+
+
 # pana:handlers (npm run trick:add inserts new handlers above this line)
 
 

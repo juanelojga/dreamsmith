@@ -208,6 +208,11 @@
     navigate(null, order);
   }
 
+  async function openLedger() {
+    if (!inside || browsing || reading) await navigate(null);
+    document.getElementById('phase-heading')?.focus();
+  }
+
   function browse(place: SupplyPlace) {
     navigate(null, undefined, place);
   }
@@ -256,7 +261,7 @@
       opened: selection === null ? (summary?.run ?? null) : opened,
     };
     history.pushState(place, '');
-    void show(place);
+    await show(place);
   }
 
   onMount(() => {
@@ -285,7 +290,7 @@
     {#key summary.run}
       <div class="station-actions">
         {#if (browsing || reading) && save}
-          <StationMenu {save} {browse} openLetters={() => mail(null)} />
+          <StationMenu {save} {browse} openLetters={() => mail(null)} {openLedger} />
         {/if}
         <Pause {room} {summary} {parentScene} {title} />
       </div>
@@ -417,7 +422,7 @@
       </div>
       {#if save}
         {#key summary?.run}
-          <Stations {save} {browse} openLetters={() => mail(null)} />
+          <Stations {save} {browse} openLetters={() => mail(null)} {openLedger} />
         {/key}
       {/if}
     </div>

@@ -656,3 +656,16 @@ it('requires the reviewed Commission before sending a delivery', async () => {
   await room.deliver(review);
   expect(send).not.toHaveBeenCalled();
 });
+
+it('rejects a ledger from another revision and refreshes the Workshop before retrying', async () => {
+  const api = createApi(Trick({ id: 'dreamsmith' }));
+  const store = new Workshop(api);
+  await api.newGame({ request_id: 'start', revision: 0, replace: false });
+  await store.refresh();
+  await api.repairLoom({ request_id: 'repair', revision: 1 });
+  await expect(store.readLedger(1, 1)).rejects.toThrow(
+    'The Workshop changed. Review it and try again.',
+  );
+  expect(store.view?.workshop.revision).toBe(2);
+  expect((await store.readLedger(1, 2)).closing).toBe(120);
+});

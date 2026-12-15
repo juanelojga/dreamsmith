@@ -3,6 +3,7 @@
 //
 // In the browser console:
 //   localStorage.mockMode = 'empty' | 'error' | 'slow' | 'unreadable' | ''   then reload
+import { recordTransfers, readLedger, type LedgerHistory } from './ledger';
 import { readPreview, payout, evaluate } from './preview';
 import { readSupplies } from './supplies';
 import { grantMilestones } from './milestones';
@@ -43,7 +44,7 @@ import type { QueryParams, TrickSdk } from '../lib/sdk';
 type EventInput =
   Deliver | Phase | Preferences | NewGame | RepairLoom | AskClue | Decision | SaveDraft | Weave;
 
-interface Db {
+interface Db extends LedgerHistory {
   deliveryOrders?: string[];
   deliveries?: number;
   visitedRoutes?: string[];
@@ -183,6 +184,7 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
     db.stock = Object.fromEntries(starterStock.map(({ item, quantity }) => [item, quantity]));
     db.bundleClaimed = db.traded = false;
   }
+  recordTransfers(db, event, result);
   db.workshop = { ...current, ...updated, revision: result.revision, summary: result.summary };
   db.receipts = {
     ...db.receipts,
@@ -715,6 +717,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       if (order && !letter) return reject('That Commission is unavailable.');
       return readPreview(summary, revision, letter, String(slots), db.stock, db.discoveries);
     },
+    ledger: (db, { day }) => readLedger(db, workshop(db), day),
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },
   event: {

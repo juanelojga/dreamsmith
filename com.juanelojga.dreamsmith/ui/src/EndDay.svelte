@@ -89,7 +89,7 @@
       aria-label="Fee changes"
       tabindex="0"
     >
-      <p>These letters keep their places. Each fee drops once.</p>
+      <p>Ending the day lowers each fee once. These letters keep their places.</p>
       {#each affected as letter (letter.id)}
         <p>
           <strong>{names[letter.visitor].name}</strong> · {letter.status === 'crafted'

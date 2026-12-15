@@ -1383,6 +1383,67 @@ it('compares late fees, reads a closed day and returns to the selected letter wi
   expect(await createApi(Trick({ id })).workshop()).toEqual(workshop);
 });
 
+it('returns to the open ledger after the letter, restoring focus and the expanded transfers', async () => {
+  const workshop = {
+    ...resume,
+    summary: { ...resume.summary, day: 2, phase: 'night' },
+    letters: [{ ...resume.letters[0], id: '2ELA', visitor: 'ELA', dueDay: 2 }],
+    draft: null,
+  };
+  const lines = [{ kind: 'Dawn', source: 'end_day', gold: 0, ap: 6, stock: [] }];
+  localStorage.setItem('mock-' + id, JSON.stringify({ workshop, count: 1, lines }));
+  open();
+  await inspect('Continue');
+  await fireEvent.click(await screen.findByText('Transfers · 1'));
+  const link = screen.getByRole('button', { name: 'Return to Elara’s letter' });
+  link.focus();
+  const entries = vi.spyOn(history, 'replaceState');
+  await fireEvent.click(link);
+  await screen.findByRole('heading', { name: /^Elara/ });
+  const prior = entries.mock.calls[0][0];
+  history.replaceState(prior, '');
+  window.dispatchEvent(new PopStateEvent('popstate'));
+  const transfers = await screen.findByText('Transfers · 1');
+  await waitFor(() => expect(transfers.closest('details')?.open).toBe(true));
+  expect(document.activeElement?.id).toBe('ledger-2ELA');
+});
+
+it('restores a historical ledger page and expanded transfers on Back from the Book', async () => {
+  const workshop = {
+    ...resume,
+    summary: { ...resume.summary, day: 3, phase: 'night' },
+    letters: [],
+    draft: null,
+  };
+  const day = {
+    opening: 219,
+    closing: 219,
+    overhead: 0,
+    waived: 5,
+    purchases: 0,
+    revenue: 0,
+    lines: [{ kind: 'Dawn', source: 'end_day', gold: 0, ap: 6, stock: [] }],
+  };
+  localStorage.setItem(
+    'mock-' + id,
+    JSON.stringify({ workshop, count: 1, closedDays: { 2: day } }),
+  );
+  open();
+  await inspect('Continue');
+  await inspect('Previous day');
+  await fireEvent.click(await screen.findByText('Transfers · 1'));
+  const entries = vi.spyOn(history, 'replaceState');
+  await inspect('Book of Years');
+  await screen.findByRole('heading', { name: 'Book of Years' });
+  history.replaceState(entries.mock.calls[0][0], '');
+  window.dispatchEvent(new PopStateEvent('popstate'));
+  await screen.findByText('Final close · 219 G');
+  await waitFor(() =>
+    expect(screen.getByText('Transfers · 1').closest('details')?.open).toBe(true),
+  );
+  expect(screen.queryByRole('button', { name: 'End day' })).toBeNull();
+});
+
 it('opens tonight’s ledger from Stations, retries a failed read and refreshes after a chat change', async () => {
   const night = { ...resume, summary: { ...resume.summary, day: 3, phase: 'night' }, letters: [] };
   save(night, 0);
@@ -1430,6 +1491,36 @@ it('shows a ranked morning above all visitors and keeps the earlier reply readab
   expect(screen.getByRole('heading', { name: 'Highlighted letters' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'All visitors' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Earlier replies' })).toBeTruthy();
+});
+
+it('keeps the strongest visible change to Orion’s window after later replies', async () => {
+  const fair = {
+    ...resume.letters[0],
+    status: 'resolved',
+    reply: '“I slept through dawn.” Open the shutters.',
+  };
+  const strong = {
+    ...fair,
+    id: '2ORI',
+    dueDay: 2,
+    reply: '“I counted a new star.” Light the telescope.',
+  };
+  const morning = { ...resume, summary: { ...resume.summary, day: 2 }, draft: null };
+  save({ ...morning, letters: [fair] }, 1);
+  open();
+  expect(await screen.findByRole('img', { name: /shutters/i })).toBeTruthy();
+  save(
+    {
+      ...morning,
+      summary: { ...morning.summary, day: 4 },
+      revision: 21,
+      letters: [{ ...fair, id: '3ORI', dueDay: 3 }, strong, fair],
+    },
+    3,
+  );
+  changed();
+  expect(await screen.findByRole('img', { name: /telescope/i })).toBeTruthy();
+  expect(screen.queryByRole('img', { name: /shutters/i })).toBeNull();
 });
 
 it('reopens only this dawn’s replies in delivery order, even for late letters', async () => {
@@ -1495,6 +1586,54 @@ it('waits for explicit confirmation of new late fees and returns to a letter wit
   expect(room.view!.workshop.letters.find((l) => l.id === '2ELA')?.late).toBe(true);
 });
 
+it.each(['a newer morning', 'another Workshop'])(
+  'retires the last close after chat opens %s',
+  async (change) => {
+    const night = {
+      ...resume,
+      summary: { ...resume.summary, day: 2, phase: 'night' },
+      draft: null,
+      letters: [],
+    };
+    save(night, 1);
+    open();
+    await inspect('Continue');
+    await inspect('End day');
+    await screen.findByRole('heading', { name: 'Day 3 · morning' });
+    expect(screen.getByText(/Day 3 begins/)).toBeTruthy();
+    const replace = change === 'another Workshop';
+    save(
+      {
+        ...night,
+        revision: 21,
+        summary: {
+          ...resume.summary,
+          day: replace ? 1 : 4,
+          run: replace ? 3 : 2,
+          phase: 'morning',
+        },
+        letters: replace
+          ? resume.letters
+          : [
+              {
+                ...resume.letters[0],
+                id: '3ORI',
+                dueDay: 3,
+                status: 'resolved',
+                reply: 'Fresh news',
+                replyOrder: 1,
+              },
+            ],
+      },
+      2,
+    );
+    changed();
+    await screen.findByRole('heading', { name: replace ? 'Day 1 · morning' : 'Day 4 · morning' });
+    expect(screen.queryByText(/Day 3 begins/) === null).toBe(true);
+    if (!replace) expect(screen.getByText(/Orion · Fresh news/)).toBeTruthy();
+  },
+);
+
 it('focuses Check again when closing and the receipt both lose their replies', async () => {
   const api = createApi(Trick({ id }));
   save(
@@ -1558,6 +1697,7 @@ it('finishes Orion’s lesson and reopens the independent morning through the Wo
   await choose('End day');
   await screen.findByRole('heading', { name: 'Day 2 · morning' }, { timeout: 3000 });
   expect(screen.getByText(/219 G · 6 of 6 AP/)).toBeTruthy();
+  expect(screen.getByText(/The map and stall are open/)).toBeTruthy();
   cleanup();
   render(App, { api });
   await choose('Continue');
@@ -1565,6 +1705,9 @@ it('finishes Orion’s lesson and reopens the independent morning through the Wo
     await screen.findByText('Orion · “I counted a new star.” Light the telescope.'),
   ).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Resume Loom' })).toBeNull();
+  const replies = screen.getByRole('heading', { name: 'Morning replies' });
+  await waitFor(() => expect(document.activeElement === replies).toBe(true));
+  expect(screen.getByRole('img', { name: /telescope/i })).toBeTruthy();
   const morning = await api.workshop();
   expect(morning.letters.filter((l) => l.status === 'available')).toHaveLength(8);
   expect(morning.unlocks).toContain('map');

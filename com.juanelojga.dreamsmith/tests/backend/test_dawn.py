@@ -7,6 +7,7 @@ from contextlib import closing, redirect_stderr
 from io import StringIO
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from app import trick
 from saves import ACCEPT, MEND, ROUTES, START, WEAVE, interrupt_receipt
@@ -17,13 +18,17 @@ DAY_TWO = {"2ORI", "2CLK", "2CAR", "2ROW", "2ELA", "2MER", "2KEE", "2DRE"}
 
 class DawnTest(unittest.TestCase):
     def setUp(self) -> None:
+        self.enterContext(patch("app.time.time", return_value=1_800_000_000))
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.data = Path(temp.name)
 
-    def weave_lesson(self) -> None:
+    def accept_lesson(self) -> None:
         for event, payload in (("new_game", START), ("repair_loom", MEND), ("decide", ACCEPT)):
             self.assertTrue(trick.call(event, app_support=self.data, payload=payload)["ok"])
+
+    def weave_lesson(self) -> None:
+        self.accept_lesson()
         self.event("weave", "lesson", order="1ORI", slots=WEAVE["dream"]["slots"])
 
     def query(self, name: str, **params: str) -> dict[str, Any]:
@@ -122,6 +127,20 @@ class DawnTest(unittest.TestCase):
         self.event("end_day", "tomorrow", accept_late=False)
         self.assertEqual(highlights(), ["ELA", "DRE", "ORI", "ROW"])
 
+    def test_a_lower_scoring_lesson_still_opens_the_town(self) -> None:
+        self.accept_lesson()
+        weave = self.event("weave", "lesson", order="1ORI", slots="LAU,OCE,MEL,MEL,OCE")
+        self.assertEqual(weave["dream"]["match"], 54)
+        self.event("phase", "night", to="night")
+        paid = self.event("deliver", "paid", order="1ORI")
+        self.assertEqual((paid["payout"], paid["changes"]["trust"]), (73, 0))
+        dawn = self.event("end_day", "morning", accept_late=False)
+        self.assertEqual(dawn["balance"], 193)
+        self.assertEqual(dawn["changes"]["discoveries"], ["C01"])
+        self.assertEqual(dawn["replies"][0]["text"], "“I slept through dawn.” Open the shutters.")
+        self.assertEqual(sum(letter["status"] == "available" for letter in dawn["letters"]), 8)
+        self.assertIn("map", self.query("workshop")["unlocks"])
+
     def test_a_second_orion_reply_keeps_his_first_reply_and_earns_no_second_discovery(self) -> None:
         self.first_dawn()
         self.event("decide", "again", order="2ORI", choice="accept")
@@ -190,8 +209,7 @@ class DawnTest(unittest.TestCase):
         self.assertEqual(rejected, {"ok": False, "error": "All three places are taken."})
 
     def test_a_closed_loom_draft_does_not_offer_to_resume_empty_work_at_dawn(self) -> None:
-        for event, payload in (("new_game", START), ("repair_loom", MEND), ("decide", ACCEPT)):
-            self.assertTrue(trick.call(event, app_support=self.data, payload=payload)["ok"])
+        self.accept_lesson()
         self.event(
             "save_draft",
             "midway",

@@ -103,7 +103,7 @@
               <p>{names[reply.visitor].name} · {reply.text}</p>
             {/each}
             {#if result.summary?.day === 2}
-              <p>The map, stall and journal are open. Meet all eight visitors in Correspondence.</p>
+              <p>The map and stall are open. Meet all eight visitors in Correspondence.</p>
             {/if}
           </div>
         {:else if result?.run}

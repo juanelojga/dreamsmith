@@ -7,6 +7,7 @@
   import Icon from './lib/Icon.svelte';
   import { freePlaces } from './lib/counter';
   import Seal from './Seal.svelte';
+  import Highlights from './Highlights.svelte';
   import Somnara from './Somnara.svelte';
   import Terms from './Terms.svelte';
   let {
@@ -22,9 +23,6 @@
     mail: (order: string | null) => void;
     leave: () => void;
   } = $props();
-  const featured = $derived(
-    save.letters.filter((letter) => letter.highlighted && letter.status === 'available'),
-  );
   const inbox = $derived(save.letters.filter((letter) => letter.status !== 'resolved'));
   const history = $derived(save.letters.filter((letter) => letter.status === 'resolved'));
   let free = $derived(freePlaces(save.letters));
@@ -160,21 +158,7 @@
     <h1 tabindex="-1">Correspondence</h1>
     {#if !room.order}<p>{free} of 3 places free</p>{/if}
     {#if save.letters.length}
-      {#if featured.length}
-        <h2>Highlighted letters</h2>
-        <div class="actions">
-          {#each featured as letter (letter.id)}
-            <button
-              id={'highlight-' + letter.id}
-              class="pana-button pana-button--secondary"
-              type="button"
-              onclick={() => mail(letter.id)}
-            >
-              {names[letter.visitor].name}
-            </button>
-          {/each}
-        </div>
-      {/if}
+      <Highlights letters={save.letters} {mail} inbox />
       {#if save.summary && save.summary.day > 1}<h2>All visitors</h2>{/if}
       {@render list(inbox)}
       {#if history.length}

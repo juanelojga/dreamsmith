@@ -1,6 +1,7 @@
 import type { Dream, LedgerDay, LedgerReply, Letter, Summary, WorkshopReply } from '../lib/api';
 import { outstanding } from '../lib/counter';
 import { validDream } from './dream';
+import { queryInteger } from './integer';
 import { payout } from './preview';
 
 type Line = LedgerDay['lines'][number];
@@ -79,11 +80,10 @@ export function readLedger(
 ) {
   const fail = (error: string) => ({ ok: false as const, error });
   if (value === undefined) return fail('Missing day.');
-  const raw = String(value).trim();
-  if (!/^[+-]?\d(?:_?\d)*$/.test(raw)) return fail('day must be a whole number.');
+  const day = queryInteger(value);
+  if (day === null) return fail('day must be a whole number.');
   const { summary, revision, letters } = current;
   if (summary?.status !== 'active') return fail('Start or continue a world first.');
-  const day = Number(raw.replaceAll('_', ''));
   if (day < 1 || day > summary.day) return fail('Choose a day you have reached.');
   const closed = day < summary.day;
   const page = closed ? db.closedDays?.[day] : totals(day, summary.gold, db.lines ?? []);

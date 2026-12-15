@@ -14,6 +14,8 @@ In **The First Midnight**, you take commissions from townspeople, weave memories
 
 Later, you can leave an offer open or decline it that day without losing trust. The ledger compares both fees before unfinished work becomes late. Carrying a letter reduces the fee once and keeps its counter place. From the third close, overhead takes up to 5 G, capped at the available balance.
 
+The [first morning verification report](docs/m1-verification.md) covers fresh and upgraded saves, interrupted actions and screenshots in both themes.
+
 ## Saves and stations
 
 New game asks before replacing an active save. Starting over keeps settings, the lifetime dream count (including older installations) and Book of Years pages. It clears the old draft and personal stories.

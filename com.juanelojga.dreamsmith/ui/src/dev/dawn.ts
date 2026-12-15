@@ -166,7 +166,10 @@ export function closeDay(
     }
     const emptyLoom =
       ['17', '18', '20'].includes(draft.scene) && !draft.order && !draft.slots && !draft.selection;
-    if (emptyLoom || ['02', '03', '22', '23'].includes(draft.scene)) {
+    const closedSelection = history.some(
+      (l) => l.id === draft.selection && (l.status === 'declined' || l.status === 'expired'),
+    );
+    if (closedSelection || emptyLoom || ['02', '03', '22', '23'].includes(draft.scene)) {
       draft.scene = '04';
       draft.selection = '';
     }

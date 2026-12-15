@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
 
 from app import trick
 from saves import START, independent_dawn
@@ -153,6 +154,7 @@ class DeliveryProjectionTest(unittest.TestCase):
         self.assertIn("market", trick.call("workshop", app_support=self.data)["unlocks"])
 
     def test_three_replies_follow_the_delivery_queue_and_keep_the_original_close(self) -> None:
+        self.enterContext(patch("app.time.time", return_value=1_800_000_000))
         for revision, order in enumerate(("3MER", "3CLK", "3KEE"), 1):
             self.assertTrue(self.deliver(order, revision)["ok"])
         result = trick.call(

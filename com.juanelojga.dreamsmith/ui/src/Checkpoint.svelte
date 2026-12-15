@@ -5,6 +5,7 @@
   import type { Draft, WorkshopReply } from './lib/api';
   import type { Workshop } from './lib/workshop.svelte';
   import Seal from './Seal.svelte';
+  import Highlights from './Highlights.svelte';
   import FirstMorning from './FirstMorning.svelte';
   import { ingredients, visitors, scenes, routes } from '../../backend/catalog-1.json';
 
@@ -23,7 +24,6 @@
   } = $props();
   let letters = $derived(save.letters);
   const independent = $derived((save.summary?.day ?? 1) > 1);
-  const featured = $derived(letters.filter((l) => l.highlighted && l.status === 'available'));
   const counter = $derived(independent ? outstanding(letters) : letters);
   const replies = $derived(
     letters.filter((l) => l.replyOrder).sort((a, b) => a.replyOrder! - b.replyOrder!),
@@ -57,7 +57,7 @@
 </script>
 
 {#if draft}
-  {#if draft.scene !== '23'}
+  {#if draft.scene !== '23' && !(independent && draft.scene === '04')}
     <h2 tabindex="-1">{destinations[draft.scene]?.title ?? 'Workshop'}</h2>
   {/if}
   {#if draft.scene === '02'}
@@ -141,10 +141,13 @@
     </article>
   {/if}
 {/if}
-{#if independent && save.summary?.phase === 'morning' && !(room.recovery?.phase === 'confirmed' && room.recovery.result.replies)}
-  {#each replies as reply (reply.id)}
-    <p>{names[reply.visitor].name} · {reply.reply}</p>
-  {/each}
+{#if replies.length && save.summary?.phase === 'morning' && !(room.recovery?.phase === 'confirmed' && room.recovery.result.replies)}
+  <section aria-labelledby="dawn-replies" class="replies">
+    <h2 tabindex="-1" id="dawn-replies">Morning replies</h2>
+    {#each replies as reply (reply.id)}
+      <p>{names[reply.visitor].name} · {reply.reply}</p>
+    {/each}
+  </section>
 {/if}
 {#each counter as letter (letter.id)}
   <article>
@@ -174,21 +177,8 @@
 {/each}
 
 {#if independent}
-  {#if featured.length && save.summary?.phase !== 'night'}
-    <h2>Highlighted letters</h2>
-    <div class="highlights">
-      {#each featured as letter (letter.id)}
-        <button
-          type="button"
-          class="pana-button pana-button--secondary"
-          id={'open-' + letter.id}
-          aria-label={'Open ' + names[letter.visitor].name + '’s seal'}
-          onclick={() => mail(letter.id)}
-        >
-          {names[letter.visitor].name}
-        </button>
-      {/each}
-    </div>
+  {#if save.summary?.phase !== 'night'}
+    <Highlights {letters} {mail} />
   {/if}
   <button
     type="button"
@@ -201,11 +191,11 @@
 {/if}
 
 <style>
-  .highlights {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--pana-space-2);
-    margin-bottom: var(--pana-space-2);
+  .replies {
+    margin-block: var(--pana-space-4);
+  }
+  .replies p + p {
+    margin-top: var(--pana-space-2);
   }
   .seal {
     display: flex;

@@ -63,6 +63,11 @@
   gap: var(--pana-space-2);
 }
 
+#checkpoint.independent {
+  min-width: 0;
+  width: 100%;
+}
+
 .history {
   color: var(--pana-color-text-secondary);
   font-size: var(--pana-font-size-secondary);

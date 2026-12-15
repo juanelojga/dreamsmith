@@ -9,7 +9,7 @@
   import Correspondence from './Correspondence.svelte';
   import Book from './Book.svelte';
   import ReadError from './ReadError.svelte';
-  import type { BookSelection } from './lib/workshop.svelte';
+  import type { BookSelection, LedgerSelection } from './lib/workshop.svelte';
   import { Workshop } from './lib/workshop.svelte';
   import Supplies, { type SupplyPlace } from './Supplies.svelte';
   import StationMenu from './StationMenu.svelte';
@@ -78,7 +78,7 @@
       if (draft?.scene === '30') return navigate(0);
     }
     opened = inside ? null : run;
-    if (opened && (checkpoint?.scene === '02' || summary?.phase !== 'morning'))
+    if (opened && (checkpoint?.scene === '02' || summary?.phase !== 'morning' || summary.day > 1))
       void focusCheckpoint();
   }
 
@@ -148,6 +148,7 @@
     focus?: string;
     scroll?: number;
     expanded?: number[];
+    ledger?: LedgerSelection | null;
   }
 
   // A chat update can retire a letter while its detail is open.
@@ -164,6 +165,7 @@
   async function show(place: Place) {
     opened = place.opened;
     destination = place;
+    room.ledgerSelection = place.ledger ?? null;
     const loom =
       browsing?.scene === 'loom' ? room.openLoom(browsing.order, browsing.item) : room.closeLoom();
     const loading =
@@ -179,6 +181,11 @@
     if (place.selection === null && opened === summary?.run) dismissed = chapter;
     await Promise.all([room.readBook(place.selection), readingLetter, loading, loom]);
     await tick();
+    // Back can target a transfer list or a letter button rendered by the Ledger query.
+    if (place.ledger !== undefined && room.ledgerReady) {
+      await room.ledgerReady;
+      await tick();
+    }
     if (
       room.selection !== place.selection ||
       room.order !== order ||
@@ -249,6 +256,7 @@
       focus: document.activeElement?.id,
       scroll: window.scrollY,
       expanded: disclosures().flatMap((section, index) => (section.open ? [index] : [])),
+      ledger: room.ledgerReady ? room.ledgerSelection : undefined,
     };
   }
 
@@ -349,7 +357,7 @@
               <h1 tabindex="-1">Day {summary.day} · {summary.phase}</h1>
               <p>Cycle {summary.cycle} · {summary.gold} G · {summary.ap} of 6 AP</p>
               <p>{save.nextStep}</p>
-              <div id="checkpoint" hidden={!inside}>
+              <div id="checkpoint" class:independent={summary.day > 1} hidden={!inside}>
                 {#if inside}
                   {#if summary.repaired}
                     <DayPhase {room} {save} {summary} {mail} {browse} />

@@ -974,6 +974,7 @@ describe('Daily ledger through the Mock SDK', () => {
     await api.repairLoom({ request_id: 'mend', revision: 1 });
     await api.decide({ request_id: 'accept', revision: 2, order: '1ORI', choice: 'accept' });
     const firstDay = { day: '1' };
+    expect(await api.ledger({ day: '١' })).toEqual(await api.ledger(firstDay));
     expect((await api.ledger(firstDay)).outstanding).toEqual([
       { ...accepted.letter, onTimeFee: 70, lateFee: 63 },
     ]);
@@ -1075,6 +1076,18 @@ describe('End day through the Mock SDK', () => {
       'ORI',
       'ROW',
     ]);
+  });
+
+  it('retires an expired checkpoint selection and keeps the practice draft', async () => {
+    const workshop = {
+      ...resume,
+      summary: { ...resume.summary, day: 2, phase: 'night' },
+      letters: [{ ...resume.letters[0], id: '2ORI', status: 'available', dueDay: 2 }],
+      draft: { ...resume.draft, scene: '06', selection: '2ORI', order: null },
+    };
+    localStorage.setItem('mock-' + api.trickId, JSON.stringify({ workshop, count: 1 }));
+    await api.endDay({ request_id: 'expire', revision: 19, accept_late: false });
+    expect((await api.workshop()).draft).toEqual({ ...workshop.draft, scene: '04', selection: '' });
   });
 
   it('resolves Orion once and keeps the same ranked morning on replay', async () => {

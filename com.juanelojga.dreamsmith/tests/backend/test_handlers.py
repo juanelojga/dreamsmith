@@ -969,8 +969,8 @@ class Handlers(unittest.TestCase):
             "closed": False,
             "outstanding": [{**ACCEPTED["letter"], "onTimeFee": 70, "lateFee": 63}],
         }
-        for _ in range(2):
-            self.assertEqual(self.run_handler("QUERY", "ledger", day="1"), expected)
+        for day in ("1", "\N{ARABIC-INDIC DIGIT ONE}"):
+            self.assertEqual(self.run_handler("QUERY", "ledger", day=day), expected)
         self.assertEqual(self.run_handler("QUERY", "workshop"), before)
 
     def test_end_day_replies(self) -> None:

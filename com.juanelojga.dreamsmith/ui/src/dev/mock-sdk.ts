@@ -9,6 +9,7 @@ import { readPreview, payout, evaluate } from './preview';
 import { readSupplies } from './supplies';
 import { grantMilestones } from './milestones';
 import { validDream } from './dream';
+import { queryInteger } from './integer';
 import { nightLocked, needsLesson, phaseTarget } from '../lib/phase';
 import { freePlaces, outstanding } from '../lib/counter';
 import { visitors, fees, domains, ingredients, routes } from '../../../backend/catalog-1.json';
@@ -657,10 +658,8 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     },
     book: (db, { entry }) => {
       if (entry === undefined) return { ok: false, error: 'Missing entry.' };
-      const raw = String(entry).trim();
-      if (!/^[+-]?\d(?:_?\d)*$/.test(raw))
-        return { ok: false, error: 'entry must be a whole number.' };
-      const id = Number(raw.replaceAll('_', ''));
+      const id = queryInteger(entry);
+      if (id === null) return { ok: false, error: 'entry must be a whole number.' };
       const revision = db.workshop?.revision ?? 0;
       const pages = db.book ?? [];
       if (id === 0) {

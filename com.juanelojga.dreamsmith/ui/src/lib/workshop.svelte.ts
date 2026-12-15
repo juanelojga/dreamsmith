@@ -56,6 +56,7 @@ type Recovery =
   | { phase: 'confirmed'; event: string; recovered: boolean; result: EventResult };
 
 export type BookSelection = number | 'morning' | null;
+export type LedgerSelection = { run: number; night: number; day: number };
 
 function readError(error: unknown) {
   return error instanceof HandlerError ? error.message : 'Check your connection and try again.';
@@ -644,6 +645,9 @@ export class Workshop {
     }
   }
 
+  ledgerSelection = $state.raw<LedgerSelection | null>(null);
+  ledgerReady: Promise<void> | null = null;
+
   async readLedger(day: number, revision: number) {
     try {
       const ledger = await this.api.ledger({ day: String(day) });
@@ -732,6 +736,15 @@ export class Workshop {
             : workshop.townSequence < previous.townSequence)
         )
           continue;
+        // Chat can advance the day or replace the Workshop. Let the current
+        // morning show its own replies when the night receipt is out of date.
+        const notice = this.recovery;
+        if (
+          notice?.phase === 'confirmed' &&
+          (notice.event === endDayEvent || notice.event === deliverEvent) &&
+          notice.result.revision < workshop.revision
+        )
+          this.recovery = null;
         if (run !== priorRun) {
           window.clearTimeout(this.draftTimer);
           this.closeLoom(true);

@@ -21,8 +21,16 @@
   const names: Record<string, { name: string }> = { ...visitors, ...ingredients, ...routes };
   const signed = new Intl.NumberFormat('en', { signDisplay: 'exceptZero' });
   const influence = Object.keys(domains);
-  let historyPage = $state.raw<{ run: number; day: number } | null>(null);
-  let day = $derived(historyPage?.run === summary.run ? historyPage.day : summary.day);
+  const historyPage = $derived(room.ledgerSelection);
+  const day = $derived(
+    historyPage?.run === summary.run && historyPage.night === summary.day
+      ? historyPage.day
+      : summary.day,
+  );
+  function select(day: number) {
+    room.ledgerSelection =
+      day === summary.day ? null : { run: summary.run, night: summary.day, day };
+  }
   let attempt = $state(0);
   let page = $state.raw<{ run: number; day: number; data: LedgerReply } | null>(null);
   const ledger = $derived(page?.run === summary.run && page.day === day ? page.data : null);
@@ -40,7 +48,7 @@
     let active = true;
     loading = true;
     error = '';
-    room.readLedger(requested, revision).then(
+    room.ledgerReady = room.readLedger(requested, revision).then(
       (data) => {
         if (!active) return;
         page = { run, day: requested, data };
@@ -54,6 +62,7 @@
     );
     return () => {
       active = false;
+      room.ledgerReady = null;
     };
   });
 </script>
@@ -66,7 +75,7 @@
         class="pana-button pana-button--secondary pana-icon-button"
         aria-label="Previous day"
         disabled={day === 1}
-        onclick={() => (historyPage = { run: summary.run, day: day - 1 })}
+        onclick={() => select(day - 1)}
       >
         <Icon name="arrow-left-01" />
       </button>
@@ -76,14 +85,14 @@
         class="pana-button pana-button--secondary pana-icon-button"
         aria-label="Next day"
         disabled={day === summary.day}
-        onclick={() => (historyPage = { run: summary.run, day: day + 1 })}
+        onclick={() => select(day + 1)}
       >
         <Icon name="arrow-right-01" />
       </button>
       {#if day !== summary.day}<button
           type="button"
           class="pana-button pana-button--secondary"
-          onclick={() => (historyPage = null)}
+          onclick={() => select(summary.day)}
         >
           Tonight
         </button>{/if}

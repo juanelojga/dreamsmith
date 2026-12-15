@@ -102,6 +102,75 @@ class Handlers(unittest.TestCase):
             self.assertEqual(self.run_handler("EVENT", "new_game", **START), FIRST)
             self.assertEqual(self.run_handler("QUERY", "overview"), {"ok": True, "count": count})
 
+    @unittest.skipUnless("end_day" in MANIFEST["events"], "Requires the A14 Event (#21)")
+    def test_orion_close_recovers_after_receipt_failure_and_a_lost_reply(self) -> None:
+        for event, fields in (("new_game", START), ("repair_loom", MEND), ("decide", ACCEPT)):
+            self.assertTrue(self.run_handler("EVENT", event, **fields)["ok"])
+        self.run_handler(
+            "EVENT",
+            "weave",
+            request_id="lesson",
+            revision=3,
+            order="1ORI",
+            slots=WEAVE["dream"]["slots"],
+        )
+        self.run_handler("EVENT", "phase", request_id="night", revision=4, to="night")
+        intent = {"request_id": "close", "revision": 5, "accept_late": False}
+        self.assertEqual(
+            self.run_handler("EVENT", "end_day", **intent),
+            {"ok": False, "error": "Finish Orion's lesson first."},
+        )
+        self.run_handler("EVENT", "deliver", request_id="deliver", revision=5, order="1ORI")
+        intent = {"request_id": "dawn", "revision": 6, "accept_late": False}
+        night = self.run_handler("QUERY", "workshop")
+        ledger = self.run_handler("QUERY", "ledger", day="1")
+        with interrupt_receipt(self.data):
+            self.assertEqual(
+                self.run_handler("EVENT", "end_day", **intent),
+                {"ok": False, "error": "Something went wrong. Try again."},
+            )
+        self.assertEqual(self.run_handler("QUERY", "workshop"), night)
+        self.assertEqual(self.run_handler("QUERY", "ledger", day="1"), ledger)
+        self.assertFalse(self.run_handler("QUERY", "receipt", request_id="dawn")["found"])
+
+        self.run_handler("EVENT", "end_day", **intent)  # Lose the first success.
+        receipt = self.run_handler("QUERY", "receipt", request_id="dawn")
+        self.assertEqual((receipt["event"], receipt["revision"]), ("end_day", 7))
+        result = receipt["result"]
+        self.assertEqual((result["closedDay"], result["balance"]), (1, 219))
+        self.assertEqual(result["changes"]["discoveries"], ["C01"])
+        self.assertEqual(len(result["replies"]), 1)
+        morning = self.run_handler("QUERY", "workshop")
+        self.assertEqual(result["summary"], morning["summary"])
+        self.assertEqual(
+            morning["summary"],
+            {**WEAVE["summary"], "day": 2, "phase": "morning", "ap": 6, "gold": 219},
+        )
+        self.assertEqual(morning["influence"], [0, 0, 0, 0, 92, 0])
+        self.assertEqual(morning["unlocks"], ["loom", "correspondence", "map", "stall", "journal"])
+        offers = [row["id"] for row in morning["letters"] if row["status"] == "available"]
+        self.assertCountEqual(
+            offers, ["2ORI", "2CLK", "2CAR", "2ROW", "2ELA", "2MER", "2KEE", "2DRE"]
+        )
+        self.assertEqual(
+            self.run_handler("QUERY", "commission", order="1ORI")["letter"]["reply"],
+            "“I counted a new star.” Light the telescope.",
+        )
+        self.assertEqual(self.run_handler("EVENT", "end_day", **intent), result)
+        for change, error in (
+            ({"accept_late": True}, "This request was already used for a different action."),
+            ({"request_id": "stale"}, "The Workshop changed. Review it and try again."),
+        ):
+            self.assertEqual(
+                self.run_handler("EVENT", "end_day", **{**intent, **change}),
+                {"ok": False, "error": error},
+            )
+        self.assertEqual(self.run_handler("QUERY", "workshop"), morning)
+        settled = self.run_handler("QUERY", "ledger", day="1")
+        self.assertTrue(settled["closed"])
+        self.assertEqual((settled["closing"], settled["overhead"], settled["waived"]), (219, 0, 5))
+        self.assertEqual(self.run_handler("QUERY", "ledger", day="2")["opening"], 219)
+
     def test_resume_after_reinstall(self) -> None:
         saved_workshop(self.data)
         subprocess.run(["bash", ROOT / "install.sh"], env=self.env, check=True, timeout=30)

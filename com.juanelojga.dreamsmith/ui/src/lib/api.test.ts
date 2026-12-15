@@ -46,6 +46,48 @@ describe('createApi', () => {
 describe('Workshop queries through the Mock SDK', () => {
   afterEach(() => localStorage.clear());
 
+  it('checkpoints practice and a rooted Tree with the same validation and replay as the host', async () => {
+    const id = 'com.juanelojga.dreamsmith';
+    const api = createApi(Trick({ id }));
+    const input = { ...resume.draft, order: '', request_id: 'midway', revision: 19 };
+    localStorage.setItem('mock-' + id, JSON.stringify({ workshop: resume }));
+    const tree = 'MOO,PEA,PEA,Sea,-,-,-,-,-,-,Growth';
+    for (const [fields, message] of [
+      [{ tree, order: 'bad' }, 'That part of the Workshop is still locked.'],
+      [{ order: 'bad', slots: '?' }, 'That Commission is unavailable.'],
+      [{ slots: '?' }, 'Choose five valid slots, using a blank for an empty one.'],
+      [{ scene: '31' }, 'Choose an available scene and selection.'],
+    ] as const)
+      await expect(api.saveDraft({ ...input, ...fields })).rejects.toThrow(message);
+    const result = await api.saveDraft(input);
+    expect(result).toEqual({
+      ok: true,
+      revision: 20,
+      request_id: 'midway',
+      summary: resume.summary,
+      changes: accepted.changes,
+      draft: { ...resume.draft, order: null },
+    });
+    expect((await api.workshop()).draft).toEqual(result.draft);
+    expect(await api.saveDraft(input)).toEqual(result);
+    await expect(api.saveDraft({ ...input, slots: '' })).rejects.toThrow(
+      'This request was already used for a different action.',
+    );
+    await expect(api.saveDraft({ ...input, request_id: 'late' })).rejects.toThrow(
+      'The Workshop changed. Review it and try again.',
+    );
+    localStorage.setItem(
+      'mock-' + id,
+      JSON.stringify({ workshop: { ...resume, unlocks: ['rooted'] } }),
+    );
+    await expect(api.saveDraft({ ...input, tree: '?' })).rejects.toThrow(
+      'Check the root, branches, motifs and emphasis.',
+    );
+    expect(
+      (await api.saveDraft({ ...input, scene: '26', selection: 'Growth', tree })).draft.tree,
+    ).toBe(tree);
+  });
+
   it('previews the same saved draft and ordered reactions as the host', async () => {
     const id = 'com.juanelojga.dreamsmith';
     const api = createApi(Trick({ id }));

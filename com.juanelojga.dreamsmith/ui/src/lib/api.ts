@@ -36,6 +36,17 @@ export interface Draft {
   tree: string;
 }
 
+export const draftEvent = 'save_draft';
+export type SaveDraft = Omit<Draft, 'order'> & {
+  order: string;
+  request_id: string;
+  revision: number;
+};
+export interface SaveDraftReply extends WorkshopEvent {
+  summary: Summary;
+  draft: Draft;
+}
+
 export type Settings = {
   music: number;
   effects: number;
@@ -169,6 +180,7 @@ export interface EventResult extends Result {
   request_id: string;
   revision: number;
   run?: number;
+  draft?: Draft;
   summary?: Summary | null;
   letter?: Letter;
   placesLeft?: number;
@@ -292,6 +304,7 @@ export function createApi(trick: TrickSdk) {
     supplies: () => call(trick.query<SuppliesReply>('supplies')),
     preview: (input: { order: string; slots: string }) =>
       call(trick.query<PreviewReply>('preview', input)),
+    saveDraft: (input: SaveDraft) => call(trick.sendEvent<SaveDraftReply>(draftEvent, input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

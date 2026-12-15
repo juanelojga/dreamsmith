@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { SupplyPlace } from './Supplies.svelte';
   import { starterStock } from './lib/starters';
   import type { Draft, WorkshopReply } from './lib/api';
   import type { Workshop } from './lib/workshop.svelte';
@@ -7,12 +8,18 @@
   import { ingredients, visitors, scenes, routes } from '../../backend/catalog-1.json';
 
   let {
+    browse,
     draft,
     save,
     room,
     mail,
-  }: { mail: (order: string) => void; draft: Draft | null; save: WorkshopReply; room: Workshop } =
-    $props();
+  }: {
+    browse: (place: SupplyPlace) => void;
+    mail: (order: string | null) => void;
+    draft: Draft | null;
+    save: WorkshopReply;
+    room: Workshop;
+  } = $props();
   let letters = $derived(save.letters);
   const jars: Record<string, { name: string }> = ingredients;
   const names: Record<string, { name: string }> = visitors;
@@ -62,6 +69,51 @@
     <p>{draft.slots.split(',').map(ingredient).join(' · ')}</p>
     <p role="status" class="pana-visually-hidden">{quantities(draft.slots)}</p>
   {/if}
+  {#if ['03', '17', '18', '20'].includes(draft.scene)}
+    <button
+      type="button"
+      class="pana-button pana-button--secondary"
+      onclick={() => browse({ scene: 'loom' })}
+    >
+      Resume Loom
+    </button>
+  {:else if (draft.scene === '26' || draft.scene === '27') && save.unlocks.some((u) => u === 'rooted' || u === 'blooming')}
+    <button
+      type="button"
+      class="pana-button pana-button--secondary"
+      onclick={() => browse({ scene: 'tree' })}
+    >
+      Resume Tree
+    </button>
+  {:else if draft.scene === '06' || draft.scene === '07'}
+    <button
+      type="button"
+      class="pana-button pana-button--secondary"
+      onclick={() =>
+        mail(
+          letters.find((l) => l.id === draft?.selection || l.visitor === draft?.selection)?.id ??
+            null,
+        )}
+    >
+      Resume Correspondence
+    </button>
+  {:else if ['08', '10', '11', '25'].includes(draft.scene)}
+    {@const scene =
+      draft.scene === '08'
+        ? 'map'
+        : draft.scene === '10'
+          ? 'vault'
+          : draft.scene === '11'
+            ? 'stall'
+            : 'barter'}
+    <button
+      type="button"
+      class="pana-button pana-button--secondary"
+      onclick={() => browse({ scene, item: draft?.selection, route: draft?.selection })}
+    >
+      Resume {destinations[draft.scene].title}
+    </button>
+  {/if}
   {#if draft.tree && tree}
     <article>
       <h3>Midnight Tree</h3>
@@ -103,7 +155,6 @@
     </div>
   </article>
 {/each}
-{#if draft?.scene !== '02'}<p>Saved progress is read-only in this version.</p>{/if}
 
 <style>
   .seal {

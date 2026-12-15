@@ -122,6 +122,15 @@
         {blooming ? 'Blooming' : rooted ? 'Rooted' : 'Locked'}
       </span>
     </h3>
+    {#if rooted || blooming}
+      <button
+        type="button"
+        class="pana-button pana-button--primary"
+        onclick={() => browse({ scene: 'tree' })}
+      >
+        Shared dream
+      </button>
+    {/if}
     {#if blooming}
       <button
         type="button"

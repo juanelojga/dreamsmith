@@ -80,7 +80,7 @@
     if (swapping) updated[active] = ids[i];
     if (origin) placed = true;
     reset();
-    void loom.edit(updated.join(','));
+    void loom.edit(updated.join(','), item === '-' ? '' : item);
     void focusSocket(i);
   }
   function choose(i: number) {
@@ -101,7 +101,14 @@
     reset();
   }
   function escape(event: KeyboardEvent) {
-    if (event.key === 'Escape' && (active >= 0 || origin)) cancel();
+    if (
+      event.key === 'Escape' &&
+      (active >= 0 || origin) &&
+      !document.querySelector('dialog[open]')
+    ) {
+      event.preventDefault();
+      cancel();
+    }
   }
 </script>
 
@@ -123,7 +130,7 @@
               checked={choice.id === loom.order}
               onchange={() => {
                 reset();
-                void loom.select(save, choice.id);
+                void loom.chooseOrder(save, choice.id);
               }}
             />
             <span class="pana-radio-list__content">
@@ -201,7 +208,10 @@
         </button>
       </div>
     {:else}
-      <p class="hint">Choose a socket to edit or swap. This draft stays here until reload.</p>
+      {#if names[loom.selection]}<p>{names[loom.selection]} selected</p>{/if}
+      <p class="hint">
+        Choose a socket to edit or swap. Edits save automatically. Ingredients stay in the Vault.
+      </p>
     {/if}
     <ul
       class="pana-list pana-list--wrap pana-list--divided"
@@ -219,7 +229,9 @@
             class="pana-list__item pana-list__item--emphasized"
             id={'socket-' + i}
             onclick={() => choose(i)}
-            aria-current={active === i ? 'true' : undefined}
+            aria-current={active === i || (active < 0 && ids.indexOf(loom.selection) === i)
+              ? 'true'
+              : undefined}
           >
             <span class="pana-list__start" aria-hidden="true">
               {#if jar}<Jar item={jar} />{:else}<span class="ring" class:next={next === i}>

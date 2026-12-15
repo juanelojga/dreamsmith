@@ -423,3 +423,136 @@ it('ignores obsolete previews after edits, Undo, chat refresh and replacement', 
   await room.refresh();
   expect(room.loom).toBeNull();
 });
+
+async function drafting() {
+  const id = 'com.juanelojga.dreamsmith';
+  const api = createApi(Trick({ id }));
+  localStorage.setItem('mock-' + id, JSON.stringify({ workshop: resume, count: 1 }));
+  const room = new Workshop(api);
+  await room.refresh();
+  await room.openLoom();
+  return { api, room };
+}
+
+it('waits for 500 ms idle, serializes edits during a save and never saves on refresh', async () => {
+  const { room, api } = await drafting();
+  const saves = vi.spyOn(api, 'saveDraft');
+  vi.useFakeTimers();
+  void room.loom!.edit('MEL,-,-,-,-');
+  expect(room.spendingFrozen).toBe(true);
+  await vi.advanceTimersByTimeAsync(300);
+  void room.loom!.edit('MEL,MOO,-,-,-');
+  await vi.advanceTimersByTimeAsync(499);
+  expect(saves).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(saves).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ revision: 19, slots: 'MEL,MOO,-,-,-' }),
+  );
+  void room.loom!.edit('MEL,MOO,LAU,-,-');
+  await vi.advanceTimersByTimeAsync(1800);
+  expect(saves).toHaveBeenLastCalledWith(
+    expect.objectContaining({ revision: 20, slots: 'MEL,MOO,LAU,-,-' }),
+  );
+  expect(room.spendingFrozen).toBe(false);
+  void room.refresh();
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(saves).toHaveBeenCalledTimes(2);
+  expect(room.view?.workshop.draft?.slots).toBe('MEL,MOO,LAU,-,-');
+});
+
+it('keeps local work for review after a chat edit, merges the other station and forgets a retired run', async () => {
+  const { room, api } = await drafting();
+  vi.useFakeTimers();
+  const saves = vi.spyOn(api, 'saveDraft');
+  const tree = 'MOO,-,-,-,-,-,-,-,-,-,-';
+  const chat = {
+    ...resume,
+    revision: 20,
+    unlocks: ['rooted'],
+    draft: { ...resume.draft, tree, slots: 'PEA,-,-,-,-' },
+  };
+  const read = vi.spyOn(api, 'workshop').mockResolvedValue(chat as WorkshopReply);
+  void room.loom!.edit('MEL,-,-,-,-');
+  void room.refresh();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(room.draftConflict).toBe(true);
+  expect(saves).not.toHaveBeenCalled();
+  room.reviewDraft();
+  expect(room.draft).toMatchObject({ tree, slots: 'MEL,-,-,-,-' });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(saves).not.toHaveBeenCalled();
+  room.loadSaved();
+  expect(room.loom?.slots).toBe('PEA,-,-,-,-');
+  void room.loom!.edit('MEL,-,-,-,-');
+  read.mockResolvedValue({ ...saved, revision: 21, summary: { ...saved.summary!, run: 3 } });
+  void room.refresh();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(saves).not.toHaveBeenCalled();
+  expect(room.loom).toBeNull();
+  expect(room.edits).toBeNull();
+});
+
+it('recovers a lost checkpoint by receipt and blocks an older reviewed submission', async () => {
+  const { room, api } = await drafting();
+  const send = api.saveDraft;
+  vi.spyOn(api, 'saveDraft').mockImplementationOnce(async (fields) => {
+    await send(fields);
+    throw new Error('Lost response');
+  });
+  const action = vi.fn();
+  const fields = { revision: 19, request_id: 'review' };
+  await room.loom!.edit('MEL,-,-,-,-');
+  await room.submit('weave', fields, action);
+  expect(action).not.toHaveBeenCalled();
+  expect(await room.flushDraft()).toBe(true);
+  expect(room.recovery).toMatchObject({ phase: 'confirmed', recovered: true });
+  expect(room.view?.workshop.draft?.slots).toBe('MEL,-,-,-,-');
+  await room.submit('weave', fields, action);
+  expect(action).not.toHaveBeenCalled();
+});
+
+it('cannot lose a second Tree edit while refreshing the first receipt', async () => {
+  const { room } = await drafting();
+  const base = { ...resume, revision: 20, unlocks: ['rooted'] };
+  localStorage.setItem(
+    'mock-com.juanelojga.dreamsmith',
+    JSON.stringify({ workshop: base, count: 1 }),
+  );
+  await room.refresh();
+  room.closeLoom();
+  const draft = {
+    ...resume.draft,
+    scene: '26',
+    selection: 'Growth',
+    tree: 'MOO,BUD,-,-,-,-,-,-,-,-,-',
+  };
+  room.editDraft(draft);
+  vi.useFakeTimers();
+  void room.flushDraft();
+  await vi.advanceTimersByTimeAsync(180);
+  expect(room.draft?.tree).toBe(draft.tree);
+  room.editDraft({ ...draft, tree: 'MOO,BUD,IDE,Seed,-,-,-,-,-,-,Growth' });
+  await vi.advanceTimersByTimeAsync(1400);
+  expect(room.view?.workshop.draft?.tree).toBe('MOO,BUD,IDE,Seed,-,-,-,-,-,-,Growth');
+});
+
+it('offers a choice when chat changes the draft before an earlier receipt arrives', async () => {
+  const { room, api } = await drafting();
+  const send = api.saveDraft;
+  vi.spyOn(api, 'saveDraft').mockImplementationOnce(async (fields) => {
+    await send(fields);
+    throw new Error('Lost response');
+  });
+  vi.spyOn(api, 'receipt').mockRejectedValueOnce(new Error('Offline'));
+  await room.loom!.edit('MEL,-,-,-,-');
+  expect(await room.flushDraft()).toBe(false);
+  const chat = { ...resume.draft, slots: 'PEA,-,-,-,-' };
+  await api.saveDraft({ ...chat, request_id: 'chat', revision: 20 });
+  await room.refresh();
+  await room.checkAgain();
+  expect(room.draftConflict).toBe(true);
+  expect(room.draft?.slots).toBe('MEL,-,-,-,-');
+  room.loadSaved();
+  expect(room.loom?.slots).toBe(chat.slots);
+  expect(room.draftConflict).toBe(false);
+});

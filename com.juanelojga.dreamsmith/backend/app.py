@@ -308,17 +308,27 @@ def next_step(world: sqlite3.Row, letters: list[dict[str, Any]]) -> str:
     return "Read your letters in Correspondence."
 
 
-BRANCHES = {"Growth", "Discovery", "Renewal"}
+BRANCHES = ("Growth", "Discovery", "Renewal")
 STABLE_SCENES = {f"{i:02}" for i in range(2, 31)} - {"15", "16", "19", "21", "24", "28"}
 
 
-def validate_tree(tree: str, catalog: dict[str, Any]) -> None:
+def valid_slots(ids: list[str], catalog: dict[str, Any]) -> bool:
+    return len(ids) == LOOM_SOCKETS and set(ids) <= catalog["ingredients"].keys() | {"-"}
+
+
+def valid_tree(tree: str, catalog: dict[str, Any]) -> bool:
     items = catalog["ingredients"].keys() | {"-"}
     motifs = {domain["motif"] for domain in catalog["domains"].values()} | {"-"}
-    positions = [items, *([items, items, motifs] * len(BRANCHES)), BRANCHES | {"-"}]
+    positions = [items, *([items, items, motifs] * len(BRANCHES)), set(BRANCHES) | {"-"}]
     tokens = tree.split(",")
-    require(len(tokens) == len(positions))
-    require(all(token in allowed for token, allowed in zip(tokens, positions, strict=True)))
+    if len(tokens) != len(positions) or not all(
+        token in allowed for token, allowed in zip(tokens, positions, strict=True)
+    ):
+        return False
+    if tokens[-1] == "-":
+        return True
+    start = 1 + 3 * BRANCHES.index(tokens[-1])
+    return "-" not in tokens[start : start + 3]
 
 
 def read_draft(
@@ -340,9 +350,9 @@ def read_draft(
     require(draft["scene"] in STABLE_SCENES)
     if draft["slots"]:
         slots = draft["slots"].split(",")
-        require(len(slots) == LOOM_SOCKETS and set(slots) <= catalog["ingredients"].keys() | {"-"})
+        require(valid_slots(slots, catalog))
     if draft["tree"]:
-        validate_tree(draft["tree"], catalog)
+        require(valid_tree(draft["tree"], catalog))
         require(world["tree_stage"] != "locked")
 
     selected = draft["selection"]
@@ -1197,13 +1207,106 @@ def preview() -> Result:
         world, catalog, letters = current_letters(conn)
         letter = find_letter(letters, order) if order else None
         ids = slots.split(",")
-        if len(ids) != LOOM_SOCKETS or not set(ids) <= catalog["ingredients"].keys() | {"-"}:
+        if not valid_slots(ids, catalog):
             raise Fail("Choose five valid slots, using a blank for an empty one.")
         stock = dict(conn.execute("SELECT item, quantity FROM stock WHERE run=?", (world["id"],)))
         known = {
             row[0] for row in conn.execute("SELECT id FROM discoveries WHERE run=?", (world["id"],))
         }
         return Loom(world, catalog, letter, stock, known).compare(ids)
+
+
+@trick.handler("save_draft")
+def save_draft() -> Result:
+    request_id = trick.payload("request_id")
+    revision = trick.payload("revision", int)
+    fields = {key: trick.payload(key) for key in ("scene", "selection", "order", "slots", "tree")}
+    return commit_event("save_draft", request_id, revision, fields, checkpoint)
+
+
+def valid_selection(
+    conn: sqlite3.Connection,
+    world: sqlite3.Row,
+    fields: dict[str, Any],
+    catalog: dict[str, Any],
+    letters: list[dict[str, Any]],
+) -> bool:
+    scene, selection = fields["scene"], fields["selection"]
+    run = world["id"]
+    if scene not in STABLE_SCENES:
+        return False
+    if scene in ("02", "03") and world["day"] != 1:
+        return False
+    if scene in ("22", "23") and world["phase"] != "night":
+        return False
+    if (
+        scene == "29"
+        and not conn.execute(
+            "SELECT 1 FROM years WHERE run=? AND cycle=?", (run, world["cycle"] - 1)
+        ).fetchone()
+    ):
+        return False
+    if not selection:
+        return True
+    if scene in ("26", "27"):
+        return selection in BRANCHES
+    if scene in ("08", "09"):
+        return selection in catalog["routes"]
+    if scene in ("03", "10", "11", "14", "17", "18", "20") and selection in catalog["ingredients"]:
+        return True
+    if scene in ("12", "13") and selection.isdecimal():
+        return (
+            conn.execute("SELECT 1 FROM recipes WHERE run=? AND id=?", (run, selection)).fetchone()
+            is not None
+        )
+    return scene in ("03", "04", "06", "07", "12", "13", "17", "18", "20", "22", "23") and any(
+        selection in (letter["visitor"], letter["id"]) for letter in letters
+    )
+
+
+def checkpoint(
+    conn: sqlite3.Connection, profile: sqlite3.Row, fields: dict[str, Any]
+) -> dict[str, object]:
+    world, catalog, letters = current_letters(conn)
+    run = profile["current_run"]
+    scene, slots, tree = fields["scene"], fields["slots"], fields["tree"]
+    stage = conn.execute(
+        "SELECT tree_stage FROM cycles WHERE run=? AND cycle=?", (run, world["cycle"])
+    ).fetchone()[0]
+    if (
+        (not world["repaired"] and (scene != "02" or fields["order"] or slots))
+        or (world["day"] == 1 and scene in ("08", "09", "11", "12", "13", "14"))
+        or (scene == "25" and not world["market_open"])
+        or ((tree or scene in ("26", "27")) and stage == "locked")
+    ):
+        raise Fail("That part of the Workshop is still locked.")
+    if fields["order"]:
+        find_letter(letters, fields["order"])
+    if slots and not valid_slots(slots.split(","), catalog):
+        raise Fail("Choose five valid slots, using a blank for an empty one.")
+    if tree and not valid_tree(tree, catalog):
+        raise Fail("Check the root, branches, motifs and emphasis.")
+    if not valid_selection(conn, world, fields, catalog, letters):
+        raise Fail("Choose an available scene and selection.")
+    draft = {**fields, "order": fields["order"] or None}
+    conn.execute(
+        """INSERT INTO drafts(run,scene,selection,commission,slots,tree) VALUES (?,?,?,?,?,?)
+           ON CONFLICT(run) DO UPDATE SET scene=excluded.scene, selection=excluded.selection,
+           commission=excluded.commission, slots=excluded.slots, tree=excluded.tree""",
+        (
+            profile["current_run"],
+            draft["scene"],
+            draft["selection"],
+            draft["order"],
+            draft["slots"],
+            draft["tree"],
+        ),
+    )
+    return {
+        "summary": world_summary(world),
+        "changes": {"gold": 0, "ap": 0, "stock": [], "discoveries": [], "trust": 0},
+        "draft": draft,
+    }
 
 
 # pana:handlers (npm run trick:add inserts new handlers above this line)

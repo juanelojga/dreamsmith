@@ -9,6 +9,7 @@ import {
 export class Loom {
   slots = $state('');
   order = $state('');
+  selection = $state('');
   history = $state<string[]>([]);
   result = $state.raw<PreviewReply | null>(null);
   terms = $state.raw<CommissionReply | null>(null);
@@ -23,17 +24,21 @@ export class Loom {
     private api: Api,
     save: WorkshopReply,
     private refresh: () => void,
+    private changed: () => void,
   ) {
     this.revision = save.revision;
+    if (save.draft?.scene === '17') this.selection = save.draft.selection;
     this.slots = save.draft?.slots || '-,-,-,-,-';
     this.order =
       save.draft?.order ??
       (save.draft?.slots ? '' : (save.letters.find((l) => l.status === 'accepted')?.id ?? ''));
   }
 
-  edit(slots: string) {
+  edit(slots: string, item?: string) {
     if (this.slots !== slots) this.history.push(this.slots);
     this.slots = slots;
+    if (item !== undefined) this.selection = item;
+    this.changed();
     return this.compare();
   }
 
@@ -41,6 +46,7 @@ export class Loom {
     const previous = this.history.pop();
     if (previous) {
       this.slots = previous;
+      this.changed();
       return this.compare();
     }
   }
@@ -51,6 +57,12 @@ export class Loom {
     this.error = '';
     this.trial = null;
     this.loading = false;
+  }
+
+  chooseOrder(save: WorkshopReply, order: string) {
+    const preview = this.select(save, order);
+    this.changed();
+    return preview;
   }
 
   select(save: WorkshopReply, order = this.order) {

@@ -1,6 +1,6 @@
 <script module lang="ts">
   export interface SupplyPlace {
-    scene: 'vault' | 'loom' | 'map' | 'stall' | 'barter';
+    scene: 'vault' | 'loom' | 'map' | 'stall' | 'barter' | 'tree';
     order?: string;
     reserve?: boolean;
     route?: string;
@@ -11,6 +11,7 @@
 <script lang="ts">
   import type { Workshop } from './lib/workshop.svelte';
   import type { Draft, Summary } from './lib/api';
+  import Tree from './Tree.svelte';
   import Loom from './Loom.svelte';
   import { traits } from './lib/traits';
   import VaultNotes from './VaultNotes.svelte';
@@ -62,6 +63,7 @@
     map: 'Town map',
     stall: 'Stall',
     barter: 'Barter',
+    tree: 'Shared dream',
   };
   let selling = $derived(place.scene === 'stall' || place.scene === 'barter');
   let jars = $derived(data?.items.filter((jar) => !selling || jar.price !== null) ?? []);
@@ -101,8 +103,10 @@
       </div>
     </div>
   {:else if data && item}
-    {#if loom && room.loom && room.view}
-      {#key place}<Loom
+    {#if place.scene === 'tree'}
+      <Tree {room} {data} {names} />
+    {:else if loom && room.loom && room.view}
+      {#key room.loom}<Loom
           loom={room.loom}
           save={room.view.workshop}
           selected={place.item}

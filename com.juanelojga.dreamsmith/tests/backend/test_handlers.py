@@ -641,6 +641,45 @@ class Handlers(unittest.TestCase):
         self.assertEqual(reply, json.loads((ROOT / "tests/preview.json").read_text()))
         self.assertEqual(self.run_handler("QUERY", "workshop"), RESUME)
 
+    def test_save_draft_replies(self) -> None:
+        self.run_handler("EVENT", "new_game", **START)
+        self.run_handler("EVENT", "repair_loom", **MEND)
+        self.run_handler("EVENT", "decide", **ACCEPT)
+        fields = {"request_id": "midway", "revision": 3, **RESUME["draft"]}
+        before = self.run_handler("QUERY", "workshop")
+        with interrupt_receipt(self.data):
+            self.assertEqual(
+                self.run_handler("EVENT", "save_draft", **fields),
+                {"ok": False, "error": "Something went wrong. Try again."},
+            )
+        self.assertEqual(self.run_handler("QUERY", "workshop"), before)
+        result = {
+            "ok": True,
+            "request_id": "midway",
+            "revision": 4,
+            "draft": RESUME["draft"],
+            "summary": ACCEPTED["summary"],
+            "changes": ACCEPTED["changes"],
+        }
+        for _ in range(2):
+            self.assertEqual(self.run_handler("EVENT", "save_draft", **fields), result)
+        self.assertEqual(
+            self.run_handler("QUERY", "receipt", request_id="midway"),
+            {"ok": True, "found": True, "event": "save_draft", "revision": 4, "result": result},
+        )
+        for changes, message in [
+            ({"slots": ""}, "This request was already used for a different action."),
+            ({"request_id": "later"}, "The Workshop changed. Review it and try again."),
+        ]:
+            self.assertEqual(
+                self.run_handler("EVENT", "save_draft", **{**fields, **changes}),
+                {"ok": False, "error": message},
+            )
+        self.assertEqual(
+            self.run_handler("QUERY", "workshop"),
+            {**before, "revision": 4, "draft": RESUME["draft"]},
+        )
+
     # pana:tests (npm run trick:add inserts handler tests above this line)
 
 

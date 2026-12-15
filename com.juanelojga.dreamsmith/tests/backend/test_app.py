@@ -36,6 +36,131 @@ from saves import (
 )
 
 
+class DraftTest(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.data = Path(temp.name)
+        for event, payload in (("new_game", START), ("repair_loom", MEND), ("decide", ACCEPT)):
+            trick.call(event, app_support=self.data, payload=payload)
+
+    def save(self, **fields: object) -> dict[str, Any]:
+        return trick.call(
+            "save_draft",
+            app_support=self.data,
+            payload={"request_id": "midway", "revision": 3, **RESUME["draft"], **fields},
+        )
+
+    def test_checkpoint_errors_in_order(self) -> None:
+        before = trick.call("workshop", app_support=self.data)
+        cases: list[tuple[dict[str, object], str]] = [
+            ({"request_id": "  "}, "A request ID is required."),
+            ({"revision": 0, "tree": "?"}, "The Workshop changed. Review it and try again."),
+            ({"tree": "?", "order": "unknown"}, "That part of the Workshop is still locked."),
+            ({"scene": "26"}, "That part of the Workshop is still locked."),
+            ({"scene": "08"}, "That part of the Workshop is still locked."),
+            ({"order": "unknown", "slots": "?"}, "That Commission is unavailable."),
+            (
+                {"slots": "MEL, MOO,-,-,-", "scene": "31"},
+                "Choose five valid slots, using a blank for an empty one.",
+            ),
+            ({"scene": "29", "selection": ""}, "Choose an available scene and selection."),
+            ({"scene": "22", "selection": ""}, "Choose an available scene and selection."),
+            ({"scene": "16"}, "Choose an available scene and selection."),
+            ({"selection": "Growth"}, "Choose an available scene and selection."),
+            ({"selection": "unknown"}, "Choose an available scene and selection."),
+        ]
+        for fields, message in cases:
+            with self.subTest(fields=fields):
+                self.assertEqual(self.save(**fields), {"ok": False, "error": message})
+        self.assertEqual(trick.call("workshop", app_support=self.data), before)
+        self.assertFalse(
+            trick.call("receipt", app_support=self.data, params={"request_id": "midway"})["found"]
+        )
+
+    def test_failed_checkpoint_rolls_back_and_replay_cannot_revive_a_retired_run(self) -> None:
+        before = trick.call("workshop", app_support=self.data)
+        with interrupt_receipt(self.data), redirect_stderr(StringIO()):
+            self.assertEqual(
+                self.save(), {"ok": False, "error": "Something went wrong. Try again."}
+            )
+        self.assertEqual(trick.call("workshop", app_support=self.data), before)
+        saved = self.save()
+        self.assertEqual(
+            self.save(slots=""),
+            {"ok": False, "error": "This request was already used for a different action."},
+        )
+        trick.call(
+            "new_game",
+            app_support=self.data,
+            payload={"request_id": "replace", "revision": 4, "replace": True},
+        )
+        self.assertEqual(self.save(), saved)
+        self.assertEqual(trick.call("workshop", app_support=self.data)["draft"], FIRST["draft"])
+
+    def test_tree_and_loom(self) -> None:
+        with sqlite3.connect(self.data / "data.db") as conn:
+            conn.execute("UPDATE cycles SET tree_stage='rooted'")
+        conn.close()
+        for tree in (
+            "MOO,-,-",
+            "MOO,PEA,PEA,sea,-,-,-,-,-,-,-",
+            "MOO,PEA,-,Sea,-,-,-,-,-,-,Growth",
+        ):
+            self.assertEqual(
+                self.save(tree=tree, scene="31"),
+                {"ok": False, "error": "Check the root, branches, motifs and emphasis."},
+            )
+        tree = "MOO,PEA,PEA,Sea,-,-,-,-,-,-,Growth"
+        result = self.save(tree=tree, scene="26", selection="Growth")
+        self.assertEqual(
+            result["draft"], {**RESUME["draft"], "tree": tree, "scene": "26", "selection": "Growth"}
+        )
+        self.save(request_id="loom", revision=4, tree=tree)
+        self.assertEqual(
+            trick.call("workshop", app_support=self.data)["draft"],
+            {**RESUME["draft"], "tree": tree},
+        )
+
+    def test_before_repair_and_before_play(self) -> None:
+        with tempfile.TemporaryDirectory() as data:
+            self.data = Path(data)
+            fields = {"scene": "02", "selection": "", "slots": "", "order": ""}
+            self.assertEqual(
+                self.save(revision=0, **fields),
+                {"ok": False, "error": "Start or continue a world first."},
+            )
+            trick.call("new_game", app_support=self.data, payload=START)
+            self.assertEqual(
+                self.save(revision=1),
+                {"ok": False, "error": "That part of the Workshop is still locked."},
+            )
+            self.assertEqual(self.save(revision=1, **fields)["draft"], FIRST["draft"])
+
+    def test_partial_then_practice(self) -> None:
+        stock = trick.call("supplies", app_support=self.data)
+        result = self.save()
+        self.assertEqual(
+            result,
+            {
+                "ok": True,
+                "request_id": "midway",
+                "revision": 4,
+                "draft": RESUME["draft"],
+                "summary": ACCEPTED["summary"],
+                "changes": ACCEPTED["changes"],
+            },
+        )
+        self.assertEqual(trick.call("workshop", app_support=self.data)["draft"], RESUME["draft"])
+        practice = self.save(request_id="free", revision=4, order="", slots="PEA,PEA,PEA,-,-")
+        self.assertEqual(
+            practice["draft"], {**RESUME["draft"], "order": None, "slots": "PEA,PEA,PEA,-,-"}
+        )
+        self.assertEqual(trick.call("workshop", app_support=self.data)["draft"], practice["draft"])
+        self.assertEqual(trick.call("supplies", app_support=self.data), {**stock, "revision": 5})
+        self.assertEqual(self.save(), result)
+
+
 class WorkshopTest(unittest.TestCase):
     def test_preview_validation_and_empty_practice(self) -> None:
         with tempfile.TemporaryDirectory() as data:

@@ -44,6 +44,18 @@ export function pana(
   [name, ...args]: [keyof Window & `Pana${string}`, ...unknown[]],
 ) {
   // Drag takes the delegation root in its options and owns window listeners until destroyed.
+  if (name === 'PanaSelector') {
+    const [options, value, change] = args as [
+      { value: string; label: string }[],
+      string,
+      (value: string) => void,
+    ];
+    const selector = window.PanaSelector?.attach(node, options, value, change);
+    return {
+      update: ([, , next]: [string, ...unknown[]]) => selector?.setValue(String(next)),
+      destroy: () => selector?.el.remove(),
+    };
+  }
   if (name === 'PanaDrag')
     return window.PanaDrag?.attach({ ...(args[0] as PanaDragOptions), root: node });
   const api = window[name] as Attachable | undefined;

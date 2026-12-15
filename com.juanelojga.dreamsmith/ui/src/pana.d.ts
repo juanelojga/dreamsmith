@@ -8,6 +8,14 @@ interface PanaToastOptions {
 }
 
 interface Window {
+  PanaSelector?: {
+    attach(
+      el: HTMLElement,
+      options: { value: string; label: string }[],
+      value: string,
+      change: (value: string) => void,
+    ): { el: HTMLElement; setValue: (value: string) => void };
+  };
   PanaTable?: { attach(el: HTMLTableElement): void };
   PanaDrag?: {
     attach(options: import('./lib/design').PanaDragOptions & { root: HTMLElement }): {

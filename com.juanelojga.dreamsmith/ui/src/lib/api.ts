@@ -36,6 +36,13 @@ export interface Draft {
   tree: string;
 }
 
+export const phaseEvent = 'phase';
+export type Phase = { request_id: string; revision: number; to: 'afternoon' | 'night' };
+export interface PhaseReply extends WorkshopEvent {
+  summary: Summary;
+  outstanding: Letter[];
+}
+
 export const weaveEvent = 'weave';
 export type Weave = { request_id: string; revision: number; order: string; slots: string };
 export interface Reaction {
@@ -321,6 +328,7 @@ export function createApi(trick: TrickSdk) {
       call(trick.query<PreviewReply>('preview', input)),
     saveDraft: (input: SaveDraft) => call(trick.sendEvent<SaveDraftReply>(draftEvent, input)),
     weave: (input: Weave) => call(trick.sendEvent<WeaveReply>(weaveEvent, input)),
+    phase: (input: Phase) => call(trick.sendEvent<PhaseReply>(phaseEvent, input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

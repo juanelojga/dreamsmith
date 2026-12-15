@@ -19,6 +19,7 @@ from saves import (
     ASKED,
     BOOK,
     FIRST,
+    FIRST_NIGHT,
     MEND,
     MENDED,
     OPENING,
@@ -738,6 +739,61 @@ class Handlers(unittest.TestCase):
             {row["item"]: row["quantity"] for row in stock if row["quantity"]},
             {"MEL": 1, "MOO": 1, "LAU": 1, "OCE": 1, "PEA": 1, "BUD": 2},
         )
+
+    def test_phase_replies(self) -> None:
+        def phase(**changes: object) -> dict[str, Any]:
+            fields = {"request_id": "begin", "revision": 4, "to": "night"}
+            return self.run_handler("EVENT", "phase", **{**fields, **changes})
+
+        for fields, message in (
+            ({"to": 3}, "to must be text."),
+            ({"request_id": " "}, "A request ID is required."),
+            ({}, "The Workshop changed. Review it and try again."),
+            ({"revision": 0}, "Start or continue a world first."),
+        ):
+            self.assertEqual(phase(**fields), {"ok": False, "error": message})
+        self.run_handler("EVENT", "new_game", **START)
+        self.assertEqual(
+            phase(revision=1), {"ok": False, "error": "That part of the Workshop is still locked."}
+        )
+        self.run_handler("EVENT", "repair_loom", **MEND)
+        self.run_handler("EVENT", "decide", **ACCEPT)
+        self.assertEqual(phase(revision=3), {"ok": False, "error": "Finish Orion's lesson first."})
+        self.run_handler(
+            "EVENT",
+            "weave",
+            request_id="woven",
+            revision=3,
+            order="1ORI",
+            slots=WEAVE["dream"]["slots"],
+        )
+        before = self.run_handler("QUERY", "workshop")
+        with interrupt_receipt(self.data):
+            self.assertEqual(phase(), {"ok": False, "error": "Something went wrong. Try again."})
+        self.assertEqual(self.run_handler("QUERY", "workshop"), before)
+        self.assertFalse(self.run_handler("QUERY", "receipt", request_id="begin")["found"])
+        self.assertEqual(phase(), FIRST_NIGHT)
+        self.assertEqual(
+            phase(to="afternoon"),
+            {"ok": False, "error": "This request was already used for a different action."},
+        )
+        self.assertEqual(
+            phase(request_id="late"),
+            {"ok": False, "error": "The Workshop changed. Review it and try again."},
+        )
+        self.assertEqual(
+            phase(request_id="again", revision=5),
+            {"ok": False, "error": "You cannot do that in this part of the day."},
+        )
+        self.assertEqual(
+            phase(request_id="back", revision=5, to="afternoon")["summary"], WEAVE["summary"]
+        )
+        self.assertEqual(phase(), FIRST_NIGHT)
+        self.assertEqual(
+            self.run_handler("QUERY", "receipt", request_id="begin"),
+            {"ok": True, "revision": 6, "found": True, "event": "phase", "result": FIRST_NIGHT},
+        )
+        self.assertEqual(self.run_handler("QUERY", "workshop"), {**before, "revision": 6})
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 

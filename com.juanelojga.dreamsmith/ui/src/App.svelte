@@ -16,6 +16,7 @@
   import Stations from './Stations.svelte';
   import Somnara from './Somnara.svelte';
   import Recovery from './Recovery.svelte';
+  import DayPhase from './DayPhase.svelte';
   import Checkpoint from './Checkpoint.svelte';
 
   let { api }: { api: Api } = $props();
@@ -28,7 +29,16 @@
   let summary = $derived(save?.summary);
   let draft = $derived(room.draft);
   let errorTitle = $derived(save ? 'Refresh failed' : 'Workshop unavailable');
-  let checkpoint = $derived(draft?.scene === '29' || draft?.scene === '30' ? null : draft);
+  let checkpoint = $derived.by(() => {
+    if (!draft || draft.scene === '29' || draft.scene === '30') return null;
+    // A phase change can leave a checkpoint pointing at a station that just closed.
+    if (
+      (draft.scene === '02' && summary?.phase !== 'morning') ||
+      (['22', '23'].includes(draft.scene) && summary?.phase !== 'night')
+    )
+      return { ...draft, scene: '04', selection: '' };
+    return draft;
+  });
   let opened = $state<number | null>(null);
   let inside = $derived(summary && opened === summary.run);
   const systemMotion = new MediaQuery('(prefers-reduced-motion: reduce)');
@@ -67,7 +77,8 @@
       if (draft?.scene === '30') return navigate(0);
     }
     opened = inside ? null : run;
-    if (opened && checkpoint?.scene === '02') void focusCheckpoint();
+    if (opened && (checkpoint?.scene === '02' || summary?.phase !== 'morning'))
+      void focusCheckpoint();
   }
 
   let correspondenceRun = $state<number | null>(null);
@@ -213,6 +224,7 @@
       return { scene, selection: selection ?? '' };
     }
     if (reading) return { scene: '06', selection: room.order ?? '' };
+    if (summary?.phase === 'night') return { scene: '23', selection: '' };
     return { scene: summary?.repaired ? '04' : '02', selection: '' };
   }
 
@@ -333,6 +345,9 @@
               <p>{save.nextStep}</p>
               <div id="checkpoint" hidden={!inside}>
                 {#if inside}
+                  {#if summary.repaired}
+                    <DayPhase {room} {save} {summary} {mail} {browse} />
+                  {/if}
                   <Checkpoint {browse} {mail} draft={checkpoint} {save} {room} />
                 {/if}
               </div>

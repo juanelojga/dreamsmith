@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ingredients, visitors } from '../../backend/catalog-1.json';
   import Icon from './lib/Icon.svelte';
-  import { decisionEvent, repairEvent } from './lib/api';
+  import { decisionEvent, repairEvent, phaseEvent } from './lib/api';
   import type { Workshop } from './lib/workshop.svelte';
 
   let { room }: { room: Workshop } = $props();
@@ -48,7 +48,10 @@
       <div class="pana-banner__content">
         <div class="pana-banner__title">
           {#if status.phase === 'confirmed'}
-            {#if status.event === 'new_game'}
+            {#if status.event === phaseEvent && result?.summary}
+              {status.recovered ? 'Receipt' : 'Saved'} · Day {result.summary.day} · {result.summary
+                .phase}
+            {:else if status.event === 'new_game'}
               Workshop started
             {:else if status.event === repairEvent}
               Loom mended

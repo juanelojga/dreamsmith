@@ -50,7 +50,9 @@
 </script>
 
 {#if draft}
-  <h2 tabindex="-1">{destinations[draft.scene]?.title ?? 'Workshop'}</h2>
+  {#if draft.scene !== '23'}
+    <h2 tabindex="-1">{destinations[draft.scene]?.title ?? 'Workshop'}</h2>
+  {/if}
   {#if draft.scene === '02'}
     <FirstMorning {room} {save} />
   {/if}
@@ -150,7 +152,10 @@
         class="pana-button pana-button--primary"
         onclick={() => mail(letter.id)}
       >
-        Open {names[letter.visitor]?.name}’s seal
+        {#if save.settings.scale === 200}Open seal<span class="pana-visually-hidden">
+            for {names[letter.visitor]?.name}
+          </span>
+        {:else}Open {names[letter.visitor]?.name}’s seal{/if}
       </button>
     </div>
   </article>

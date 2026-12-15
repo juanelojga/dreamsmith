@@ -811,8 +811,12 @@ def read_dream(
     return {**dict(row), "traits": traits}
 
 
+def outstanding_letters(letters: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [letter for letter in letters if letter["status"] in ("accepted", "crafted")]
+
+
 def places_left(letters: list[dict[str, Any]]) -> int:
-    return COUNTER_PLACES - sum(item["status"] in ("accepted", "crafted") for item in letters)
+    return COUNTER_PLACES - len(outstanding_letters(letters))
 
 
 def current_letters(
@@ -1393,6 +1397,45 @@ def craft(
         "recipe": recipe,
         "letter": find_letter(letters, order),
         "reactions": score["reactions"],
+    }
+
+
+@trick.handler("phase")
+def phase() -> Result:
+    request_id = trick.payload("request_id")
+    revision = trick.payload("revision", int)
+    to = trick.payload("to")
+    return commit_event("phase", request_id, revision, {"to": to}, change_phase)
+
+
+def change_phase(
+    conn: sqlite3.Connection, profile: sqlite3.Row, fields: dict[str, Any]
+) -> dict[str, object]:
+    world, _, letters = current_letters(conn)
+    to = fields["to"]
+    if (
+        to == "night"
+        and world["day"] == 1
+        and not any(letter["id"] == "1ORI" and letter["dream"] is not None for letter in letters)
+    ):
+        raise Fail("Finish Orion's lesson first.")
+    transition = (world["phase"], to)
+    if transition not in (("morning", "afternoon"), ("afternoon", "night"), ("night", "afternoon")):
+        raise Fail("You cannot do that in this part of the day.")
+    run = profile["current_run"]
+    if (
+        world["phase"] == "night"
+        and conn.execute(
+            "SELECT 1 FROM commissions WHERE run=? AND delivered_day=? LIMIT 1",
+            (run, world["day"]),
+        ).fetchone()
+    ):
+        raise Fail("You cannot do that in this part of the day.")
+    conn.execute("UPDATE worlds SET phase=? WHERE id=?", (to, run))
+    return {
+        "summary": {**world_summary(world), "phase": to},
+        "changes": {"gold": 0, "ap": 0, "stock": [], "discoveries": [], "trust": 0},
+        "outstanding": outstanding_letters(letters),
     }
 
 

@@ -1196,3 +1196,88 @@ it('warns on experimental stability 19 and invalidates the review after a chat e
   review.close();
   expect(sent).not.toHaveBeenCalled();
 });
+
+it('guides the unfinished lesson instead of offering night too early', async () => {
+  const draft = { ...resume.draft, scene: '02', selection: '' };
+  save({ ...resume, draft }, 1);
+  open();
+  await inspect('Continue');
+  await inspect('Begin afternoon');
+  expect(await screen.findByRole('heading', { name: 'Day 1 · afternoon' })).toBeTruthy();
+  expect(screen.queryByRole('heading', { name: 'First morning' })).toBeNull();
+  expect((await createApi(Trick({ id })).workshop()).draft).toEqual(draft);
+  expect(screen.getByText("Finish Orion's dream at the Loom.")).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Begin night' })).toBeNull();
+  const shortcut = screen.getByRole('button', { name: 'Weave for Orion' });
+  shortcut.focus();
+  await fireEvent.click(shortcut);
+  expect(await screen.findByRole('heading', { name: 'Loom' })).toBeTruthy();
+  history.back();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Weave for Orion' })),
+  );
+});
+
+it('lists unfinished work and unused AP, allows return and remembers a delivery across reloads', async () => {
+  const day = {
+    ...resume,
+    summary: { ...resume.summary, day: 3, phase: 'afternoon', ap: 2 },
+    letters: [
+      { ...weave.letter, id: '3ROW', visitor: 'ROW' },
+      { ...resume.letters[0], id: '3ORI' },
+    ],
+    nextStep: 'Read your letters in Correspondence.',
+  };
+  save(day, 1);
+  open();
+  await inspect('Continue');
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Before night' })),
+  );
+  expect(screen.getByText('2 unused AP')).toBeTruthy();
+  expect(screen.getByText('Rowan · Ready to deliver')).toBeTruthy();
+  expect(screen.getByText('Orion · Needs weaving')).toBeTruthy();
+  await inspect('Begin night');
+  expect(await screen.findByRole('heading', { name: 'Night ledger' })).toBeTruthy();
+  await waitFor(() =>
+    expect(
+      screen.getByRole('button', { name: 'Return to afternoon' }).hasAttribute('disabled'),
+    ).toBe(false),
+  );
+  await inspect('Return to afternoon');
+  expect(await screen.findByRole('heading', { name: 'Day 3 · afternoon' })).toBeTruthy();
+  cleanup();
+  save(
+    {
+      ...day,
+      summary: { ...day.summary, phase: 'night' },
+      letters: [{ ...day.letters[0], status: 'delivered' }, day.letters[1]],
+    },
+    2,
+  );
+  open();
+  await inspect('Continue');
+  expect(screen.getByText(/Crafting reopens at dawn/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Return to afternoon' })).toBeNull();
+});
+
+it('distinguishes a recovered night receipt from a later return in chat', async () => {
+  const api = createApi(Trick({ id }));
+  save({ ...resume, summary: weave.summary, letters: [weave.letter] }, 1);
+  const send = api.phase;
+  vi.spyOn(api, 'phase').mockImplementationOnce(async (fields) => {
+    const { revision } = await send(fields);
+    await send({ request_id: 'chat', revision, to: 'afternoon' });
+    throw new Error('Lost reply');
+  });
+  render(App, { api });
+  await inspect('Continue');
+  await inspect('Begin night');
+  expect(await screen.findByText('Receipt · Day 1 · night')).toBeTruthy();
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Begin night' }).hasAttribute('disabled')).toBe(
+      false,
+    ),
+  );
+  expect(screen.getByRole('heading', { name: 'Day 1 · afternoon' })).toBeTruthy();
+});

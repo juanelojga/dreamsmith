@@ -56,6 +56,15 @@ def saved_workshop(data: Path, version: str = "1") -> None:
 
 WEAVE = json.loads((Path(__file__).parents[1] / "weave.json").read_text())
 
+FIRST_NIGHT = {
+    "ok": True,
+    "request_id": "begin",
+    "revision": 5,
+    "summary": {**WEAVE["summary"], "phase": "night"},
+    "outstanding": [{**WEAVE["letter"], "dream": 1}],
+    "changes": {"gold": 0, "ap": 0, "stock": [], "discoveries": [], "trust": 0},
+}
+
 
 def saved_receipt(data: Path, event: str, result: dict[str, object]) -> None:
     with sqlite3.connect(data / "data.db") as conn:

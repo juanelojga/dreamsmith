@@ -4,7 +4,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
-from contextlib import redirect_stderr
+from contextlib import closing, redirect_stderr
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -175,6 +175,80 @@ class WeaveTest(unittest.TestCase):
         self.assertEqual(self.weave(slots=slots), first)
         self.assertEqual(save()["summary"]["ap"], 0)
         self.assertEqual(trick.call("overview", app_support=self.data)["count"], 2)
+
+
+class PhaseEventTest(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.data = Path(temp.name)
+        trick.call("new_game", app_support=self.data, payload=START)
+
+    def seed(self, script: str) -> None:
+        with closing(sqlite3.connect(self.data / "data.db")) as conn:
+            conn.executescript(script)
+
+    def phase(self, revision: int, to: str, request: str = "move") -> dict[str, Any]:
+        return trick.call(
+            "phase",
+            app_support=self.data,
+            payload={"request_id": request, "revision": revision, "to": to},
+        )
+
+    def test_lesson_and_transition_checks_precede_any_changes(self) -> None:
+        wrong = {"ok": False, "error": "You cannot do that in this part of the day."}
+        lesson = {"ok": False, "error": "Finish Orion's lesson first."}
+        self.assertEqual(
+            self.phase(1, "night"),
+            {"ok": False, "error": "That part of the Workshop is still locked."},
+        )
+        trick.call("repair_loom", app_support=self.data, payload=MEND)
+        self.assertEqual(self.phase(2, "night"), lesson)
+        self.assertEqual(self.phase(2, "morning"), wrong)
+        afternoon = self.phase(2, "afternoon")
+        self.assertEqual(afternoon["outstanding"], [])
+        self.assertEqual(afternoon["summary"]["ap"], 6)
+        self.assertEqual(self.phase(3, "night", "early"), lesson)
+        trick.call("decide", app_support=self.data, payload={**ACCEPT, "revision": 3})
+        before = trick.call("workshop", app_support=self.data)
+        self.assertEqual(before["nextStep"], "Finish Orion's dream at the Loom.")
+        self.assertEqual(self.phase(4, "night", "early"), lesson)
+        for target in ("afternoon", "morning", "", "Night"):
+            self.assertEqual(self.phase(4, target, "early"), wrong)
+        self.assertEqual(trick.call("workshop", app_support=self.data), before)
+
+    def test_return_before_delivery_preserves_today_and_replays_night(self) -> None:
+        rowan_morning(self.data)
+        self.assertEqual(
+            self.phase(1, "night")["error"], "You cannot do that in this part of the day."
+        )
+        # A delivery on this same day in a retired Workshop cannot close the current Loom.
+        self.seed("""
+            INSERT INTO worlds VALUES (2,'1',2,'replaced',3,1,'night',219,5,1,0);
+            INSERT INTO visitors VALUES (2,'ORI',8,1,NULL,NULL);
+            INSERT INTO commissions VALUES (2,'3ORI','ORI',3,'delivered',0,3,99,NULL);
+        """)
+        self.phase(1, "afternoon")
+        before = trick.call("workshop", app_support=self.data)
+        with interrupt_receipt(self.data), redirect_stderr(StringIO()):
+            self.assertEqual(
+                self.phase(2, "night", "begin"),
+                {"ok": False, "error": "Something went wrong. Try again."},
+            )
+        self.assertEqual(trick.call("workshop", app_support=self.data), before)
+        night = self.phase(2, "night", "begin")
+        self.assertEqual([letter["id"] for letter in night["outstanding"]], ["2ROW", "3MER"])
+        self.assertEqual(self.phase(3, "afternoon", "back")["summary"], before["summary"])
+        self.assertEqual(self.phase(2, "night", "begin"), night)
+        self.assertEqual(
+            self.phase(2, "afternoon", "begin")["error"],
+            "This request was already used for a different action.",
+        )
+        self.assertEqual(
+            self.phase(2, "night", "stale")["error"],
+            "The Workshop changed. Review it and try again.",
+        )
+        self.assertEqual(trick.call("workshop", app_support=self.data), {**before, "revision": 4})
 
 
 class DraftTest(unittest.TestCase):

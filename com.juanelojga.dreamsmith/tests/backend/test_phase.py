@@ -1,13 +1,14 @@
-"""Public Workshop behavior in saved phases that Events cannot yet reach."""
+"""Phase changes and Workshop guidance across reloads."""
 
 import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 from app import trick
-from saves import ACCEPT, MEND, START, rowan_morning
+from saves import ACCEPT, FIRST_NIGHT, MEND, START, rowan_morning
 
 
 class PhaseTest(unittest.TestCase):
@@ -21,19 +22,30 @@ class PhaseTest(unittest.TestCase):
         with closing(sqlite3.connect(self.data / "data.db")) as conn:
             conn.executescript(script)
 
+    def phase(self, revision: int, to: str, request: str = "move") -> dict[str, Any]:
+        return trick.call(
+            "phase",
+            app_support=self.data,
+            payload={"request_id": request, "revision": revision, "to": to},
+        )
+
     def test_orion_next_step_distinguishes_begin_night_delivery_and_closing(self) -> None:
         trick.call("repair_loom", app_support=self.data, payload=MEND)
         trick.call("decide", app_support=self.data, payload=ACCEPT)
-        self.seed("""
-            UPDATE worlds SET phase='afternoon', ap=5;
-            UPDATE commissions SET status='crafted' WHERE id='1ORI';
-            INSERT INTO recipes VALUES (1,1,'MEL,MOO,LAU,OCE,PEA',0);
-            INSERT INTO dreams VALUES (7,1,'1ORI',1,'[99,45,52,35,27,10,100]',92,1);
-        """)
+        trick.call(
+            "weave",
+            app_support=self.data,
+            payload={
+                "request_id": "woven",
+                "revision": 3,
+                "order": "1ORI",
+                "slots": "MEL,MOO,LAU,OCE,PEA",
+            },
+        )
         afternoon = trick.call("workshop", app_support=self.data)
         self.assertEqual(afternoon["nextStep"], "Begin night to deliver Orion's dream.")
 
-        self.seed("UPDATE worlds SET phase='night';")
+        self.assertEqual(self.phase(4, "night", "begin"), FIRST_NIGHT)
         night = trick.call("workshop", app_support=self.data)
         self.assertEqual(night["nextStep"], "Deliver Orion's dream.")
         self.assertEqual(night["letters"], afternoon["letters"])
@@ -44,18 +56,23 @@ class PhaseTest(unittest.TestCase):
             UPDATE worlds SET gold=219;
         """)
         delivered = trick.call("workshop", app_support=self.data)
+        self.assertEqual(
+            self.phase(5, "afternoon")["error"], "You cannot do that in this part of the day."
+        )
+        self.assertEqual(trick.call("workshop", app_support=self.data), delivered)
         self.assertEqual(delivered["nextStep"], "Close the ledger for Orion's reply.")
 
     def test_night_keeps_a_complete_preview_readable_until_crafting_reopens(self) -> None:
         rowan_morning(self.data)
         params = {"order": "2ROW", "slots": "MOO,OCE,ORC,MEL,STA"}
-        self.seed("UPDATE worlds SET phase='night';")
+        self.phase(1, "afternoon")
+        self.phase(2, "night", "begin")
         night = trick.call("preview", app_support=self.data, params=params)
         self.assertEqual((night["match"], night["payout"]), (88, 138))
         self.assertFalse(night["canWeave"])
         self.assertEqual(night["reason"], "You cannot do that in this part of the day.")
 
-        self.seed("UPDATE worlds SET phase='afternoon';")
+        self.phase(3, "afternoon", "back")
         afternoon = trick.call("preview", app_support=self.data, params=params)
         self.assertTrue(afternoon["canWeave"])
         self.assertIsNone(afternoon["reason"])
@@ -63,7 +80,8 @@ class PhaseTest(unittest.TestCase):
 
     def test_night_ledger_checkpoint_replays_but_cannot_be_saved_again_in_afternoon(self) -> None:
         rowan_morning(self.data)
-        self.seed("UPDATE worlds SET phase='night';")
+        self.phase(1, "afternoon")
+        self.phase(2, "night", "begin")
         draft = {
             "scene": "23",
             "selection": "2ROW",
@@ -71,19 +89,19 @@ class PhaseTest(unittest.TestCase):
             "slots": "MOO,OCE,-,-,-",
             "tree": "",
         }
-        ledger = {"request_id": "ledger", "revision": 1, **draft}
+        ledger = {"request_id": "ledger", "revision": 3, **draft}
         saved = trick.call("save_draft", app_support=self.data, payload=ledger)
         self.assertEqual(saved["draft"], draft)
         night = trick.call("workshop", app_support=self.data)
         self.assertEqual(night["draft"], draft)
         self.assertEqual(night["nextStep"], "Review tonight's ledger.")
 
-        self.seed("UPDATE worlds SET phase='afternoon';")
+        returned = self.phase(night["revision"], "afternoon", "back")
         room = {**draft, "scene": "04"}
         trick.call(
             "save_draft",
             app_support=self.data,
-            payload={"request_id": "room", "revision": night["revision"], **room},
+            payload={"request_id": "room", "revision": returned["revision"], **room},
         )
         current = trick.call("workshop", app_support=self.data)
         self.assertEqual(current["draft"], room)

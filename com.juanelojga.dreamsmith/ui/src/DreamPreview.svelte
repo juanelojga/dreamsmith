@@ -57,7 +57,7 @@
     <p>Choose a Commission for match and payout.</p>
   {/if}
   {#if result.reason}<p>{result.reason}</p>{/if}
-  {#if result.canWeave}<p>Ready to weave · 1 AP ({ap} → {ap - 1}). Preview only.</p>{/if}
+  {#if result.canWeave}<p>Ready to weave · 1 AP ({ap} → {ap - 1}).</p>{/if}
   {#if result.empty.length}<p>Empty · {result.empty.map((n) => layers[n - 1]).join(' · ')}</p>{/if}
 </div>
 {#if !result.stable}

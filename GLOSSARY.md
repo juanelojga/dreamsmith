@@ -12,6 +12,10 @@ Use these terms when discussing [Dreamsmith](docs/dreamsmith.md) and its Pana in
 
 **Draft** is the editable arrangement of five **Loom** sockets. A practice draft has no **Commission**.
 
+**Recipe** is a recorded sequence of five ingredients in socket order. Reusing it costs the same ingredients and action point.
+
+**Dream** is a completed weave for one **Commission**. Several dreams can share a **Recipe**.
+
 **Checkpoint** keeps the current station and selection together with unfinished work at the **Loom** and the Midnight Tree. Neither draft sets aside ingredients.
 
 **Preview** is a free comparison of a **Draft** against a **Commission** or in practice. It reserves no ingredients and earns no discoveries.

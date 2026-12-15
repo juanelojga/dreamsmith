@@ -5,7 +5,7 @@
   import Settings from './Settings.svelte';
   import ReplaceWorkshop from './ReplaceWorkshop.svelte';
   import Icon from './lib/Icon.svelte';
-  import { draftEvent, decisionEvent, type Api } from './lib/api';
+  import { draftEvent, decisionEvent, weaveEvent, type Api } from './lib/api';
   import Correspondence from './Correspondence.svelte';
   import Book from './Book.svelte';
   import ReadError from './ReadError.svelte';
@@ -88,12 +88,44 @@
       (status.phase === 'confirmed' && status.event === draftEvent)
     )
       return false;
+    if (browsing)
+      return (
+        browsing.scene === 'loom' &&
+        (room.weaving ||
+          status.phase === 'failed' ||
+          (status.phase === 'confirmed' && status.event === weaveEvent))
+      );
     if (status.phase !== 'confirmed') return !reading || !room.terms;
-    if (status.event !== decisionEvent) return !reading;
+    if (status.event === weaveEvent && !reading) return true;
+    if (status.event !== decisionEvent && status.event !== weaveEvent) return !reading;
     return (
       status.result.summary?.run === summary?.run &&
       (!room.order || room.order === status.result.letter?.id)
     );
+  });
+
+  let lastWeave: string | undefined;
+  $effect(() => {
+    const status = room.recovery;
+    if (
+      status?.phase !== 'confirmed' ||
+      status.event !== weaveEvent ||
+      room.weaving ||
+      status.result.request_id === lastWeave
+    )
+      return;
+    lastWeave = status.result.request_id;
+    const letter = status.result.letter;
+    if (
+      browsing?.scene !== 'loom' ||
+      !letter ||
+      summary?.run !== status.result.summary?.run ||
+      !save?.letters.some((l) => l.id === letter.id && l.dream === letter.dream)
+    )
+      return;
+    const place = { selection: null, opened, order: letter.id };
+    history.replaceState(place, '');
+    void show(place);
   });
 
   interface Place {
@@ -247,7 +279,7 @@
       </div>
     {/key}
   {/if}
-  {#if showRecovery && !browsing}<Recovery {room} />{/if}
+  {#if showRecovery}<Recovery {room} />{/if}
   {#if room.error}
     <ReadError
       title={errorTitle}

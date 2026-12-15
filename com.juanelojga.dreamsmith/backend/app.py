@@ -817,6 +817,8 @@ def places_left(letters: list[dict[str, Any]]) -> int:
 
 def current_letters(
     conn: sqlite3.Connection,
+    *,
+    include_order: str | None = None,
 ) -> tuple[sqlite3.Row, dict[str, Any], list[dict[str, Any]]]:
     world = conn.execute(
         """SELECT w.*, p.revision FROM profile p JOIN worlds w ON w.id=p.current_run
@@ -825,7 +827,7 @@ def current_letters(
     if world is None:
         raise Fail("Start or continue a world first.")
     catalog = load_catalog(world["content_version"])
-    letters = read_letters(conn, world["id"], catalog)
+    letters = read_letters(conn, world["id"], catalog, include_order=include_order)
     return world, catalog, letters
 
 
@@ -1072,10 +1074,7 @@ class Loom:
                     continue
                 for trait, delta in row["delta"].items():
                     totals[TRAIT_ORDER.index(trait)] += delta * 100
-                thread: dict[str, Any] = {"left": left}
-                if key in self.known:
-                    thread.update(id=key, name=row["name"], delta=row["delta"])
-                active.append(thread)
+                active.append({"left": left, "id": key, "name": row["name"], "delta": row["delta"]})
                 break
         return active
 
@@ -1129,7 +1128,7 @@ class Loom:
             "stable": traits[-1] >= MIN_STABILITY,
         }
 
-    def reason(self, score: dict[str, Any], missing: list[dict[str, Any]]) -> str | None:
+    def unavailable(self) -> str | None:
         if not self.letter:
             return "That Commission is unavailable."
         if not self.world["repaired"]:
@@ -1138,6 +1137,11 @@ class Loom:
             return "You cannot do that in this part of the day."
         if self.letter["status"] != "accepted":
             return "That step is already complete or unavailable."
+        return None
+
+    def reason(self, score: dict[str, Any], missing: list[dict[str, Any]]) -> str | None:
+        if blocked := self.unavailable():
+            return blocked
         if score["empty"]:
             return "Fill all five sockets before weaving."
         if missing:
@@ -1180,7 +1184,10 @@ class Loom:
                 best.append(min(options, key=lambda option: option[0])[1])
         return best
 
-    def compare(self, ids: list[str]) -> Result:
+    def evaluate(self, slots: str) -> tuple[dict[str, Any], Counter[str]]:
+        ids = slots.split(",")
+        if not valid_slots(ids, self.catalog):
+            raise Fail("Choose five valid slots, using a blank for an empty one.")
         score = self.score(ids)
         counts = Counter(item for item in ids if item != "-")
         missing = [
@@ -1189,14 +1196,18 @@ class Loom:
             if qty > self.stock.get(item, 0)
         ]
         reason = self.reason(score, missing)
-        return {
-            "revision": self.world["revision"],
-            **score,
-            "missing": missing,
-            "alternatives": self.alternatives(ids, counts),
-            "reason": reason,
-            "canWeave": reason is None,
-        }
+        return {**score, "missing": missing, "reason": reason, "canWeave": reason is None}, counts
+
+
+def read_loom(conn: sqlite3.Connection, order: str, *, committing: bool = False) -> Loom:
+    # A closed offer is hidden from queries, but its status still matters for E06.
+    world, catalog, letters = current_letters(conn, include_order=order if committing else None)
+    letter = find_letter(letters, order) if order else None
+    stock = dict(conn.execute("SELECT item, quantity FROM stock WHERE run=?", (world["id"],)))
+    known = {
+        row[0] for row in conn.execute("SELECT id FROM discoveries WHERE run=?", (world["id"],))
+    }
+    return Loom(world, catalog, letter, stock, known)
 
 
 @trick.handler("preview")
@@ -1204,16 +1215,17 @@ def preview() -> Result:
     order = trick.param("order")
     slots = trick.param("slots")
     with trick.db() as conn:
-        world, catalog, letters = current_letters(conn)
-        letter = find_letter(letters, order) if order else None
-        ids = slots.split(",")
-        if not valid_slots(ids, catalog):
-            raise Fail("Choose five valid slots, using a blank for an empty one.")
-        stock = dict(conn.execute("SELECT item, quantity FROM stock WHERE run=?", (world["id"],)))
-        known = {
-            row[0] for row in conn.execute("SELECT id FROM discoveries WHERE run=?", (world["id"],))
+        loom = read_loom(conn, order)
+        score, counts = loom.evaluate(slots)
+        return {
+            "revision": loom.world["revision"],
+            **score,
+            "reactions": [
+                pair if pair["id"] in loom.known else {"left": pair["left"]}
+                for pair in score["reactions"]
+            ],
+            "alternatives": loom.alternatives(slots.split(","), counts),
         }
-        return Loom(world, catalog, letter, stock, known).compare(ids)
 
 
 @trick.handler("save_draft")
@@ -1306,6 +1318,81 @@ def checkpoint(
         "summary": world_summary(world),
         "changes": {"gold": 0, "ap": 0, "stock": [], "discoveries": [], "trust": 0},
         "draft": draft,
+    }
+
+
+@trick.handler("weave")
+def weave() -> Result:
+    request_id = trick.payload("request_id")
+    revision = trick.payload("revision", int)
+    order = trick.payload("order")
+    slots = trick.payload("slots")
+    return commit_event("weave", request_id, revision, {"order": order, "slots": slots}, craft)
+
+
+def craft(
+    conn: sqlite3.Connection, profile: sqlite3.Row, fields: dict[str, Any]
+) -> dict[str, object]:
+    run, day = profile["current_run"], profile["day"]
+    order, slots = fields["order"], fields["slots"]
+    if profile["phase"] == "night":
+        raise Fail("You cannot do that in this part of the day.")
+    loom = read_loom(conn, order, committing=True)
+    if blocked := loom.unavailable():
+        raise Fail(blocked)
+    score, counts = loom.evaluate(slots)
+    if score["reason"]:
+        raise Fail(score["reason"])
+
+    conn.execute(
+        """INSERT INTO recipes(run,slots,pinned) VALUES (?,?,0)
+           ON CONFLICT(run,slots) DO NOTHING""",
+        (run, slots),
+    )
+    recipe = conn.execute(
+        "SELECT id FROM recipes WHERE run=? AND slots=?", (run, slots)
+    ).fetchone()[0]
+    conn.execute(
+        """INSERT INTO dreams(run,commission,recipe,traits,match,day)
+           VALUES (?,?,?,?,?,?)""",
+        (run, order, recipe, json.dumps(score["traits"]), score["match"], day),
+    )
+    conn.execute("UPDATE commissions SET status='crafted' WHERE run=? AND id=?", (run, order))
+    conn.execute("UPDATE worlds SET phase='afternoon', ap=ap-1 WHERE id=?", (run,))
+    conn.executemany(
+        "UPDATE stock SET quantity=quantity-? WHERE run=? AND item=?",
+        [(qty, run, item) for item, qty in counts.items()],
+    )
+    discoveries = list(
+        dict.fromkeys(pair["id"] for pair in score["reactions"] if pair["id"] not in loom.known)
+    )
+    conn.executemany(
+        "INSERT INTO discoveries(run,id,day,source) VALUES (?,?,?,'weave')",
+        [(run, key, day) for key in discoveries],
+    )
+    stock = [{"item": item, "quantity": -qty} for item, qty in counts.items()]
+    conn.execute(
+        """INSERT INTO ledger_lines(run,day,kind,source,gold_delta,ap_delta,stock_delta,detail)
+           VALUES (?,?,'Weave',?,0,-1,?,'{}')""",
+        (run, day, order, json.dumps(stock)),
+    )
+    conn.execute(
+        """UPDATE drafts SET commission=NULL, slots='',
+           selection=CASE WHEN scene IN ('03','17','18','20') THEN '' ELSE selection END
+           WHERE run=? AND commission=?""",
+        (run, order),
+    )
+    current = resume(conn, run)
+    letters = current["letters"]
+    if not isinstance(letters, list):
+        raise Fail(GENERIC_ERROR)
+    return {
+        "summary": current["summary"],
+        "changes": {"gold": 0, "ap": -1, "stock": stock, "discoveries": discoveries, "trust": 0},
+        "dream": read_dream(conn, run, order, loom.catalog),
+        "recipe": recipe,
+        "letter": find_letter(letters, order),
+        "reactions": score["reactions"],
     }
 
 

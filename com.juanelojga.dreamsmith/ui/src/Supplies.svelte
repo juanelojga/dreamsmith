@@ -107,6 +107,7 @@
       <Tree {room} {data} {names} />
     {:else if loom && room.loom && room.view}
       {#key room.loom}<Loom
+          {room}
           loom={room.loom}
           save={room.view.workshop}
           selected={place.item}

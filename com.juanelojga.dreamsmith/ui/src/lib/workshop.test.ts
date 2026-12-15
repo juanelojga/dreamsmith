@@ -556,3 +556,53 @@ it('offers a choice when chat changes the draft before an earlier receipt arrive
   expect(room.loom?.slots).toBe(chat.slots);
   expect(room.draftConflict).toBe(false);
 });
+
+it('finishes the checkpoint before review and uses one intent through a retry and a lost success', async () => {
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  const slots = 'MEL,MOO,LAU,OCE,PEA';
+  localStorage.setItem(
+    'mock-' + api.trickId,
+    JSON.stringify({
+      count: 0,
+      workshop: resume,
+      stock: { MEL: 2, MOO: 2, LAU: 2, OCE: 2, PEA: 2, BUD: 2 },
+    }),
+  );
+  const room = new Workshop(api);
+  await room.refresh();
+  await Promise.all([room.openLoom(), room.readSupplies(true)]);
+  await room.loom!.edit(slots);
+  const checkpoint = room.flushDraft();
+  const review = await room.reviewWeave();
+  expect(await checkpoint).toBe(true);
+  expect(review).toMatchObject({ order: '1ORI', slots, revision: 20 });
+  const send = api.weave;
+  const calls = vi
+    .spyOn(api, 'weave')
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockImplementationOnce(async (fields) => {
+      await send(fields);
+      throw new Error('Lost reply');
+    });
+  await Promise.all([room.weave(review!), room.weave(review!)]);
+  expect(calls).toHaveBeenCalledTimes(2);
+  expect(calls.mock.calls[0]).toEqual(calls.mock.calls[1]);
+  expect(room.recovery?.phase).toBe('uncertain');
+  await room.checkAgain();
+  expect(room.view).toMatchObject({
+    count: 1,
+    workshop: {
+      revision: 21,
+      summary: { ap: 5, gold: 120, phase: 'afternoon' },
+      draft: { order: null, slots: '' },
+    },
+  });
+  expect(room.recovery).toMatchObject({
+    phase: 'confirmed',
+    recovered: true,
+    result: { dream: { match: 92 } },
+  });
+  expect(room.loom?.history).toEqual([]);
+  expect(room.supplies?.stock.filter((row) => row.quantity)).toHaveLength(6);
+  expect(calls).toHaveBeenCalledTimes(2);
+});

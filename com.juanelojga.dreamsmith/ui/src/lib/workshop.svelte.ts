@@ -1,6 +1,8 @@
 import { Loom } from './loom.svelte';
 import {
   draftEvent,
+  weaveEvent,
+  type Weave,
   askEvent,
   HandlerError,
   decisionEvent,
@@ -143,6 +145,7 @@ export class Workshop {
   }
 
   async leaveStation(parent: Pick<Draft, 'scene' | 'selection'>) {
+    if (this.weaving) return false;
     if (
       !this.checkpointPending &&
       (parent.scene === '17' || parent.scene === '26') &&
@@ -431,6 +434,51 @@ export class Workshop {
 
   loom = $state.raw<Loom | null>(null);
   private loomOpen = false;
+
+  get weaving() {
+    return this.intent?.event === weaveEvent;
+  }
+
+  async reviewWeave() {
+    const loom = this.loom;
+    if (!loom || this.draftConflict || this.reviewingDraft) return;
+    const { order, slots } = loom;
+    if (!(await this.flushDraft())) return;
+    const { result, terms } = loom;
+    const supplies = this.supplies;
+    if (
+      !this.loomOpen ||
+      this.loom !== loom ||
+      loom.slots !== slots ||
+      loom.order !== order ||
+      this.spendingFrozen ||
+      this.suppliesError ||
+      !result?.canWeave ||
+      !terms ||
+      !supplies ||
+      result.revision !== this.view?.workshop.revision ||
+      result.revision !== supplies.revision ||
+      terms.revision !== result.revision ||
+      terms.letter.id !== order
+    )
+      return;
+    return { order, slots, revision: result.revision, letter: terms.letter, result, supplies };
+  }
+
+  async weave(review: Omit<Weave, 'request_id'>) {
+    const { order, slots, revision } = review;
+    const loom = this.loom;
+    if (
+      !this.loomOpen ||
+      !loom?.result?.canWeave ||
+      loom.order !== order ||
+      loom.slots !== slots ||
+      loom.result.revision !== revision
+    )
+      return;
+    const intent = this.reviewedIntent(review);
+    if (intent) await this.submit(weaveEvent, { ...intent, order, slots }, this.api.weave);
+  }
 
   openLoom(order?: string, item?: string) {
     const save = this.view?.workshop;

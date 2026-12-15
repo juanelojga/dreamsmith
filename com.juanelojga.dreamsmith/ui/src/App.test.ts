@@ -1120,3 +1120,79 @@ it('checkpoints the stable Loom on departure even before the first socket edit',
   await screen.findByRole('button', { name: 'Resume Loom' });
   expect((await api.workshop()).draft).toEqual({ ...resume.draft, selection: '' });
 });
+
+it('reviews the saved five, adjusts for free and opens the crafted letter after a lost reply', async () => {
+  localStorage.setItem(
+    'mock-' + id,
+    JSON.stringify({
+      workshop: resume,
+      count: 0,
+      stock: { MEL: 2, MOO: 2, LAU: 2, OCE: 2, PEA: 2, BUD: 2 },
+    }),
+  );
+  const api = createApi(Trick({ id }));
+  const send = api.weave;
+  const sent = vi.spyOn(api, 'weave').mockImplementationOnce(async (input) => {
+    await send(input);
+    throw new Error('Reply lost');
+  });
+  const receipt = vi.spyOn(api, 'receipt');
+  render(App, { api });
+  await inspect(/^Loom/);
+  await inspect('Restore suggestion');
+  await inspect('Weave for 1 AP');
+  const review = await screen.findByRole<HTMLDialogElement>('alertdialog', { name: /Orion/ });
+  expect(review.textContent).toMatch(
+    /Forgotten Melody.*Moonlight Fragment.*Bottled Laughter.*Ocean Whisper.*Silent Pearl/,
+  );
+  expect(review.textContent).toMatch(/6 AP.*5 AP/);
+  expect(review.querySelector('[autofocus]')?.textContent?.trim()).toBe('Adjust');
+  review.returnValue = 'cancel';
+  review.close();
+  expect(sent).not.toHaveBeenCalled();
+  expect((await api.workshop()).draft?.slots).toBe(weave.dream.slots);
+  await inspect('Weave for 1 AP');
+  const confirm = await screen.findByRole<HTMLDialogElement>('alertdialog');
+  confirm.returnValue = 'confirm';
+  confirm.close();
+  await screen.findByRole('heading', { name: /A dream for Orion.*92%/ }, { timeout: 3000 });
+  expect(sent).toHaveBeenCalledExactlyOnceWith({
+    request_id: expect.any(String),
+    revision: 20,
+    order: '1ORI',
+    slots: weave.dream.slots,
+  });
+  expect(receipt).toHaveBeenCalledWith({ request_id: sent.mock.calls[0][0].request_id });
+  expect(screen.getByText(/Projected payout.*99 G/)).toBeTruthy();
+  expect(screen.getByText(/Dream woven/)).toBeTruthy();
+  expect(await api.overview()).toBe(1);
+});
+
+it('warns on experimental stability 19 and invalidates the review after a chat edit', async () => {
+  const order = '3MER';
+  const workshop = {
+    ...resume,
+    summary: { ...resume.summary, day: 3 },
+    letters: [{ ...resume.letters[0], id: order, visitor: 'MER', tier: 'X', fee: 100 }],
+    draft: { ...resume.draft, order, slots: 'MOO,ORC,DUS,IDE,LAU' },
+  };
+  const db = { workshop, count: 1, stock: { MOO: 1, ORC: 1, DUS: 1, IDE: 1, LAU: 1 } };
+  localStorage.setItem('mock-' + id, JSON.stringify(db));
+  const api = createApi(Trick({ id }));
+  const sent = vi.spyOn(api, 'weave');
+  render(App, { api });
+  await inspect(/^Loom/);
+  await inspect('Weave for 1 AP');
+  const review = await screen.findByRole<HTMLDialogElement>('alertdialog');
+  expect(review.textContent).toMatch(/Stability 19.*experimental/);
+  localStorage.setItem(
+    'mock-' + id,
+    JSON.stringify({ ...db, workshop: { ...workshop, revision: 20 } }),
+  );
+  changed();
+  await screen.findByText('The Workshop changed. Review it and try again.');
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Weave now' }).disabled).toBe(true);
+  review.returnValue = 'confirm';
+  review.close();
+  expect(sent).not.toHaveBeenCalled();
+});

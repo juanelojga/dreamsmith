@@ -7,11 +7,14 @@
   import { layers, layerTraits, traits, suggestion } from './lib/traits';
   import { pana, type PanaDragOptions } from './lib/design';
   import Icon from './lib/Icon.svelte';
+  import Weave from './Weave.svelte';
+  import type { Workshop } from './lib/workshop.svelte';
   import Jar from './Jar.svelte';
   import DreamPreview from './DreamPreview.svelte';
   import ReadError from './ReadError.svelte';
 
   let {
+    room,
     loom,
     save,
     selected,
@@ -20,6 +23,7 @@
     names,
     stock,
   }: {
+    room: Workshop;
     loom: Loom;
     save: WorkshopReply;
     selected?: string;
@@ -113,7 +117,7 @@
 </script>
 
 <svelte:window onkeydown={escape} />
-<div class="panes">
+<div class="panes" inert={room.weaving}>
   <div class="stack" use:pana={['PanaDrag', drag]}>
     <div class="pana-field" role="radiogroup" aria-labelledby="compare-label">
       <div class="pana-field__labels">
@@ -394,7 +398,12 @@
     {#if result}
       <DreamPreview {result} terms={loom.terms} {names} {browse} {ids} ap={data.summary.ap} />
     {/if}
-    <div>
+    <div class="actions">
+      <Weave
+        {room}
+        scale={save.settings.scale}
+        ready={!!result?.canWeave && !loom.loading && !trial}
+      />
       <button
         type="button"
         class="pana-button pana-button--secondary"

@@ -1001,3 +1001,121 @@ describe('Daily ledger through the Mock SDK', () => {
     expect(await api.workshop()).toEqual(before);
   });
 });
+
+describe('End day through the Mock SDK', () => {
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  afterEach(() => localStorage.clear());
+  it('reserves dawn ranking for Workshop reads and orders outstanding work by due day and ID', async () => {
+    const workshop = {
+      ...resume,
+      summary: { ...resume.summary, run: 1, day: 2, phase: 'night' },
+      letters: [],
+      draft: { ...resume.draft, scene: '02', selection: '', order: null, slots: '' },
+    };
+    localStorage.setItem('mock-' + api.trickId, JSON.stringify({ workshop, count: 0 }));
+    const dawn = await api.endDay({ request_id: 'new-day', revision: 19, accept_late: false });
+    const highlighted = dawn.letters.filter((l) => l.highlighted).map((l) => l.id);
+    expect(highlighted).toEqual(['3ELA', '3MER', '3KEE', '3DRE']);
+    expect((await api.commission({ order: '3ELA' })).letter).not.toHaveProperty('highlighted');
+    const elara = await api.decide({
+      request_id: 'flowers',
+      revision: 20,
+      order: '3ELA',
+      choice: 'accept',
+    });
+    expect(elara.letter).not.toHaveProperty('highlighted');
+    const dreamer = await api.decide({
+      request_id: 'dreamer',
+      revision: 21,
+      order: '3DRE',
+      choice: 'accept',
+    });
+    const phase = await api.phase({ request_id: 'afternoon', revision: 22, to: 'afternoon' });
+    expect(phase.outstanding).toEqual([dreamer.letter, elara.letter]);
+    const ledger = await api.ledger({ day: '3' });
+    expect(ledger.warnings).toEqual(['3DRE', '3ELA']);
+    expect(ledger.outstanding.map((l) => l.id)).toEqual(['3DRE', '3ELA']);
+    expect(ledger.outstanding[0]).not.toHaveProperty('highlighted');
+    expect((await api.workshop()).letters.filter((l) => l.highlighted).map((l) => l.id)).toEqual(
+      highlighted,
+    );
+  });
+  it('prioritizes the latest neighbor and the celebration only on the closing dawn', async () => {
+    const workshop = {
+      ...resume,
+      summary: { ...resume.summary, run: 1, day: 2, phase: 'night' },
+      letters: [{ ...weave.letter, status: 'resolved', dream: 1, trust: 8, payout: 99 }],
+      draft: null,
+    };
+    localStorage.setItem(
+      'mock-' + api.trickId,
+      JSON.stringify({
+        workshop,
+        count: 1,
+        featured: { ROW: 2, ORI: 2, CLK: 2, ELA: 2 },
+        latestNeighbor: 'KEE',
+        latestRoute: 'sea',
+        deliveryOrders: ['1ORI'],
+        book: [{ ...book[0], destiny: 'Discovery', ledger: [{ day: 2 }] }],
+      }),
+    );
+    const first = await api.endDay({ request_id: 'new-day', revision: 19, accept_late: false });
+    expect(first.letters.filter((l) => l.highlighted).map((l) => l.visitor)).toEqual([
+      'KEE',
+      'CAR',
+      'MER',
+      'ORI',
+    ]);
+    await api.phase({ request_id: 'afternoon', revision: 20, to: 'afternoon' });
+    await api.phase({ request_id: 'night', revision: 21, to: 'night' });
+    const next = await api.endDay({ request_id: 'another', revision: 22, accept_late: false });
+    expect(next.letters.filter((l) => l.highlighted).map((l) => l.visitor)).toEqual([
+      'KEE',
+      'DRE',
+      'ORI',
+      'ROW',
+    ]);
+  });
+
+  it('resolves Orion once and keeps the same ranked morning on replay', async () => {
+    const workshop = {
+      ...resume,
+      draft: { ...resume.draft, scene: '17', selection: '', order: null, slots: '' },
+      summary: { ...resume.summary, run: 1, phase: 'night', gold: 219, ap: 5 },
+      letters: [{ ...weave.letter, status: 'delivered', dream: 1, trust: 8, payout: 99 }],
+    };
+    localStorage.setItem(
+      'mock-' + api.trickId,
+      JSON.stringify({
+        workshop,
+        count: 1,
+        dreams: [{ ...weave.dream, id: 1, run: 1 }],
+        deliveryOrders: ['1ORI'],
+        lines: [{ kind: 'Delivery', source: '1ORI', dream: 1, gold: 99, ap: 0, stock: [] }],
+      }),
+    );
+    const intent = { request_id: 'dawn', revision: 19, accept_late: false };
+    const result = await api.endDay(intent);
+    expect(result).toMatchObject({
+      revision: 20,
+      closedDay: 1,
+      balance: 219,
+      summary: { day: 2, phase: 'morning', ap: 6 },
+      changes: { ap: 1, gold: 0, discoveries: ['C01'] },
+      replies: [{ visitor: 'ORI', text: '“I counted a new star.” Light the telescope.' }],
+    });
+    const next = await api.workshop();
+    expect(next.draft?.scene).toBe('04');
+    expect(next.letters).toEqual(result.letters);
+    expect(next.letters.find((l) => l.id === '1ORI')?.replyOrder).toBe(1);
+    expect(next.letters.filter((l) => l.highlighted).map((l) => l.id)).toEqual([
+      '2ROW',
+      '2ORI',
+      '2CLK',
+      '2ELA',
+    ]);
+    expect(next.letters.filter((l) => l.status === 'available')).toHaveLength(8);
+    expect(await api.endDay(intent)).toEqual(result);
+    expect(await api.workshop()).toEqual(next);
+  });
+});

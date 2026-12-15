@@ -1,17 +1,16 @@
 """The first independent morning and the letters that cross a deadline (#21)."""
 
-import json
 import sqlite3
 import tempfile
 import unittest
-from contextlib import closing
+from contextlib import closing, redirect_stderr
+from io import StringIO
 from pathlib import Path
 from typing import Any
 
 from app import trick
-from saves import ACCEPT, MEND, ROUTES, START, WEAVE
+from saves import ACCEPT, MEND, ROUTES, START, WEAVE, interrupt_receipt
 
-EVENTS = json.loads((Path(__file__).parents[2] / "manifest.json").read_text())["events"]
 ORION_REPLY = "“I counted a new star.” Light the telescope."
 DAY_TWO = {"2ORI", "2CLK", "2CAR", "2ROW", "2ELA", "2MER", "2KEE", "2DRE"}
 
@@ -38,31 +37,14 @@ class DawnTest(unittest.TestCase):
         self.assertEqual(result["revision"], revision + 1)
         return result
 
-    def load_first_dawn(self) -> None:
-        """A saved morning after delivery and settlement, still unavailable through Events."""
-        with closing(sqlite3.connect(self.data / "data.db")) as conn, conn:
-            conn.executescript("""
-                PRAGMA foreign_keys = ON;
-                UPDATE profile SET revision=7;
-                UPDATE worlds SET day=2,phase='morning',gold=219,ap=6;
-                UPDATE days SET closed=1,closing=219,overhead=0,waived=5;
-                INSERT INTO days VALUES (1,2,219,0,NULL,NULL,NULL,0);
-                UPDATE cycles SET deliveries=1,influence='[0,0,0,0,92,0]';
-                UPDATE drafts SET scene='04';
-                UPDATE visitors SET trust=8 WHERE visitor='ORI';
-                INSERT INTO discoveries VALUES (1,'C01',1,'1ORI');
-                INSERT INTO commissions(run,id,visitor,due_day,status,late)
-                    SELECT run,'2'||visitor,visitor,2,'available',0 FROM visitors;
-            """)
-            conn.execute(
-                """UPDATE commissions SET status='resolved',delivered_day=1,payout=99,reply=?
-                   WHERE id='1ORI'""",
-                (ORION_REPLY,),
-            )
+    def first_dawn(self) -> None:
+        self.weave_lesson()
+        self.event("phase", "night-one", to="night")
+        self.event("deliver", "stars", order="1ORI")
+        self.event("end_day", "first-dawn", accept_late=False)
 
     def test_reopen_after_the_lesson_keeps_the_reply_separate_from_all_eight_offers(self) -> None:
-        self.weave_lesson()
-        self.load_first_dawn()
+        self.first_dawn()
         morning = self.query("workshop")
         self.assertEqual(
             morning["summary"],
@@ -97,14 +79,64 @@ class DawnTest(unittest.TestCase):
                 INSERT INTO dreams VALUES (3),(6);
                 PRAGMA user_version=1;
             """)
-        self.weave_lesson()
-        self.load_first_dawn()
+        self.first_dawn()
         self.assertEqual(self.query("overview")["count"], 3)
         morning = self.query("workshop")
         resolved = [row for row in morning["letters"] if row["status"] == "resolved"]
         self.assertEqual([(row["id"], row["dream"]) for row in resolved], [("1ORI", 7)])
         self.assertEqual(self.query("commission", order="1ORI")["dream"], WEAVE["dream"])
         self.assertEqual(self.query("book", entry="0")["entries"], [])
+
+    def test_town_priority_and_rotation_are_frozen_for_each_morning(self) -> None:
+        self.first_dawn()
+        self.event("phase", "afternoon", to="afternoon")
+        self.event("phase", "night", to="night")
+        # A town change, a trip and an archive whose last day is the one being settled.
+        with closing(sqlite3.connect(self.data / "data.db")) as conn:
+            conn.executescript("""
+                INSERT INTO town_news VALUES (1,1,'guide',1,'note','KEE','visit','play');
+                UPDATE town SET sequence=1;
+                INSERT INTO ledger_lines(run,day,kind,source,gold_delta,ap_delta,stock_delta,detail)
+                VALUES (1,2,'Gather','sea',0,0,'[]','{}');
+                INSERT INTO years VALUES (1,1,1,'Discovery','Growth','{"ledger":[{"day":2}]}',1);
+            """)
+
+        def highlights() -> list[str]:
+            return [
+                row["visitor"]
+                for row in self.query("workshop")["letters"]
+                if row.get("highlighted")
+            ]
+
+        self.event("end_day", "morning", accept_late=False)
+        self.assertEqual(highlights(), ["KEE", "CAR", "MER", "ORI"])
+        # A later story cannot change the selected letters in an open turn.
+        with closing(sqlite3.connect(self.data / "data.db")) as conn:
+            conn.executescript("""
+                INSERT INTO town_news VALUES (1,2,'sketch',1,'note','ELA','visit','ambient');
+                UPDATE town SET sequence=2;
+            """)
+        self.assertEqual(highlights(), ["KEE", "CAR", "MER", "ORI"])
+        self.event("phase", "again", to="afternoon")
+        self.event("phase", "tonight", to="night")
+        self.event("end_day", "tomorrow", accept_late=False)
+        self.assertEqual(highlights(), ["ELA", "DRE", "ORI", "ROW"])
+
+    def test_a_second_orion_reply_keeps_his_first_reply_and_earns_no_second_discovery(self) -> None:
+        self.first_dawn()
+        self.event("decide", "again", order="2ORI", choice="accept")
+        weave = self.event("weave", "another", order="2ORI", slots="BUD,LAU,OCE,PEA,BUD")
+        self.assertEqual(weave["dream"]["match"], 75)
+        self.event("phase", "night", to="night")
+        self.event("deliver", "stars-again", order="2ORI")
+        dawn = self.event("end_day", "morning", accept_late=False)
+        self.assertEqual(dawn["changes"]["discoveries"], [])
+        self.assertNotEqual(dawn["replies"][0]["text"], ORION_REPLY)
+        self.assertEqual(self.query("commission", order="1ORI")["letter"]["reply"], ORION_REPLY)
+        self.assertEqual(
+            self.query("commission", order="2ORI")["letter"]["reply"], dawn["replies"][0]["text"]
+        )
+        self.assertIn("market", self.query("workshop")["unlocks"])
 
     def prepare_unfinished_letters(self) -> None:
         with closing(sqlite3.connect(self.data / "data.db")) as conn:
@@ -125,21 +157,13 @@ class DawnTest(unittest.TestCase):
         self.assertEqual(self.query("commission", order="2ROW")["projectedPayout"], 138)
 
     def test_carried_dream_and_draft_share_the_counter_with_one_new_acceptance(self) -> None:
-        self.weave_lesson()
-        self.load_first_dawn()
+        self.first_dawn()
         self.prepare_unfinished_letters()
-        with closing(sqlite3.connect(self.data / "data.db")) as conn:
-            conn.executescript("""
-                PRAGMA foreign_keys = ON;
-                UPDATE worlds SET day=4,phase='morning',gold=214,ap=6;
-                UPDATE days SET closed=1,closing=219,overhead=0,waived=5 WHERE day=2;
-                INSERT INTO days VALUES (1,3,219,1,214,5,0,0),(1,4,214,0,NULL,NULL,NULL,0);
-                UPDATE commissions SET late=1 WHERE id IN ('2ROW','2ELA');
-                UPDATE commissions SET status='expired' WHERE status='available';
-                INSERT INTO commissions(run,id,visitor,due_day,status,late)
-                    SELECT run,'4'||visitor,visitor,4,'available',0 FROM visitors
-                    WHERE visitor NOT IN ('ROW','ELA');
-            """)
+        self.event("phase", "night-two", to="night")
+        self.event("end_day", "carry", accept_late=True)
+        self.event("phase", "afternoon-three", to="afternoon")
+        self.event("phase", "night-three", to="night")
+        self.event("end_day", "carry-again", accept_late=False)
         rowan = self.query("commission", order="2ROW")
         self.assertEqual(rowan["projectedPayout"], 124)
         self.assertEqual(rowan["dream"]["day"], 2)
@@ -165,12 +189,87 @@ class DawnTest(unittest.TestCase):
         )
         self.assertEqual(rejected, {"ok": False, "error": "All three places are taken."})
 
-    @unittest.skipUnless("end_day" in EVENTS, "Requires the A14 Event (#21)")
-    def test_late_review_applies_once_and_expires_only_unaccepted_offers(self) -> None:
+    def test_a_closed_loom_draft_does_not_offer_to_resume_empty_work_at_dawn(self) -> None:
+        for event, payload in (("new_game", START), ("repair_loom", MEND), ("decide", ACCEPT)):
+            self.assertTrue(trick.call(event, app_support=self.data, payload=payload)["ok"])
+        self.event(
+            "save_draft",
+            "midway",
+            scene="17",
+            selection="LAU",
+            order="1ORI",
+            slots="MEL,MOO,LAU,-,-",
+            tree="",
+        )
+        self.event("weave", "lesson", order="1ORI", slots=WEAVE["dream"]["slots"])
+        self.event("phase", "night", to="night")
+        self.event("deliver", "paid", order="1ORI")
+        self.event("end_day", "close", accept_late=False)
+        self.assertEqual(
+            self.query("workshop")["draft"],
+            {"scene": "04", "selection": "", "order": None, "slots": "", "tree": ""},
+        )
+
+    def test_night_actions_are_atomic_and_replay_before_checking_revision(self) -> None:
         self.weave_lesson()
-        self.event("phase", "night-one", to="night")
-        self.event("deliver", "stars", order="1ORI")
-        self.event("end_day", "first-dawn", accept_late=False)
+        self.event("phase", "night", to="night")
+
+        def state() -> list[dict[str, Any]]:
+            return [
+                self.query("workshop"),
+                self.query("supplies"),
+                self.query("overview"),
+                self.query("ledger", day="1"),
+            ]
+
+        for name, fields in (("deliver", {"order": "1ORI"}), ("end_day", {"accept_late": False})):
+            with self.subTest(name=name):
+                before = state()
+                intent = {"request_id": name, "revision": before[0]["revision"], **fields}
+                with interrupt_receipt(self.data), redirect_stderr(StringIO()):
+                    failed = trick.call(name, app_support=self.data, payload=intent)
+                self.assertEqual(failed, {"ok": False, "error": "Something went wrong. Try again."})
+                self.assertFalse(self.query("receipt", request_id=name)["found"])
+                self.assertEqual(state(), before)
+                result = trick.call(name, app_support=self.data, payload=intent)
+                self.assertTrue(result["ok"], result)
+                after = state()
+                self.assertEqual(trick.call(name, app_support=self.data, payload=intent), result)
+                stale = {**intent, "request_id": f"stale-{name}"}
+                self.assertEqual(
+                    trick.call(name, app_support=self.data, payload=stale),
+                    {"ok": False, "error": "The Workshop changed. Review it and try again."},
+                )
+                self.assertEqual(state(), after)
+
+    def test_first_close_requires_delivery_then_returns_the_ranked_morning_once(self) -> None:
+        self.weave_lesson()
+        self.event("phase", "begin", to="night")
+        attempt = {"request_id": "too-early", "revision": 5, "accept_late": True}
+        self.assertEqual(
+            trick.call("end_day", app_support=self.data, payload=attempt),
+            {"ok": False, "error": "Finish Orion's lesson first."},
+        )
+        self.event("deliver", "paid", order="1ORI")
+        result = self.event("end_day", "close", accept_late=False)
+        self.assertEqual(
+            result["summary"],
+            {**WEAVE["summary"], "day": 2, "phase": "morning", "ap": 6, "gold": 219},
+        )
+        self.assertEqual(
+            result["changes"], {"gold": 0, "ap": 1, "discoveries": ["C01"], "stock": [], "trust": 0}
+        )
+        self.assertEqual(result["replies"], [{"visitor": "ORI", "text": ORION_REPLY}])
+        morning = self.query("workshop")
+        self.assertEqual(morning["draft"]["scene"], "04")
+        self.assertEqual(result["letters"], morning["letters"])
+        self.assertEqual(
+            [row["id"] for row in morning["letters"][:4]], ["2ROW", "2ORI", "2CLK", "2ELA"]
+        )
+        self.assertEqual(self.query("receipt", request_id="close")["result"], result)
+
+    def test_late_review_applies_once_and_expires_only_unaccepted_offers(self) -> None:
+        self.first_dawn()
         self.prepare_unfinished_letters()
         self.event("phase", "night-two", to="night")
         before = self.query("workshop")
@@ -223,6 +322,11 @@ class DawnTest(unittest.TestCase):
         closed = self.event("end_day", "resolve", accept_late=False)
         self.assertEqual(closed["changes"]["discoveries"], ["C04"])
         self.assertEqual(closed["balance"], 333)
+        resumed = self.query("workshop")["letters"]
+        self.assertEqual(
+            [(letter["id"], letter["replyOrder"]) for letter in resumed if "replyOrder" in letter],
+            [("2ROW", 1)],
+        )
         self.assertEqual(
             self.query("commission", order="2ROW")["letter"]["reply"],
             "“There was land beyond the edge.” Add an island chart and red sail.",

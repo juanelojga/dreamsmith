@@ -26,6 +26,7 @@
   export const submit = room.submit.bind(room);
 
   let save = $derived(room.view?.workshop);
+  const windowLetters = $derived(save?.letters);
   let summary = $derived(save?.summary);
   let draft = $derived(room.draft);
   let errorTitle = $derived(save ? 'Refresh failed' : 'Workshop unavailable');
@@ -320,7 +321,7 @@
   {:else}
     <div class="panes" class:opening={!save}>
       <div class="title-page">
-        {#if !inside || checkpoint?.scene !== '02'}<Somnara />{/if}
+        {#if !inside || checkpoint?.scene !== '02'}<Somnara letters={windowLetters} />{/if}
         {#if !save}
           {#if !room.error}
             <div role="status" class="opening-status">

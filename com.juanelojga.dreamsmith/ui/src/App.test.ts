@@ -1,3 +1,5 @@
+import EndDay from './EndDay.svelte';
+import { Workshop } from './lib/workshop.svelte';
 import mended from '../../tests/repair-loom.json';
 import book from '../../tests/book.json';
 import weave from '../../tests/weave.json';
@@ -836,6 +838,9 @@ it('keeps one place reserved and the same clue when asking before and after acce
   const clue = (await screen.findByLabelText('Orion’s clue')).textContent;
   await waitFor(() => expect(accept.disabled).toBe(false));
   await fireEvent.click(accept);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Preview at Loom' }).disabled).toBe(
+    true,
+  );
   await screen.findByText('2 of 3 places free');
   const again = screen.getByRole('button', { name: 'Ask again' });
   await waitFor(() => expect(again.getAttribute('aria-disabled')).toBe('false'));
@@ -1396,3 +1401,176 @@ it('opens tonight’s ledger from Stations, retries a failed read and refreshes 
   expect(await screen.findByText('Projected close · 0 G')).toBeTruthy();
   expect(screen.getByText('Overhead · 3 G waived')).toBeTruthy();
 });
+
+it('shows a ranked morning above all visitors and keeps the earlier reply readable', async () => {
+  const highlighted = {
+    ...resume.letters[0],
+    id: '2ORI',
+    dueDay: 2,
+    status: 'available',
+    highlighted: true,
+  };
+  save(
+    {
+      ...resume,
+      summary: { ...resume.summary, day: 2 },
+      letters: [
+        highlighted,
+        {
+          ...resume.letters[0],
+          status: 'resolved',
+          reply: '“I counted a new star.” Light the telescope.',
+        },
+      ],
+    },
+    1,
+  );
+  open();
+  await inspect(/^Correspondence/);
+  expect(screen.getByRole('heading', { name: 'Highlighted letters' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'All visitors' })).toBeTruthy();
+  expect(screen.getByRole('heading', { name: 'Earlier replies' })).toBeTruthy();
+});
+
+it('reopens only this dawn’s replies in delivery order, even for late letters', async () => {
+  const earlier = { ...resume.letters[0], status: 'resolved', reply: 'Old news' };
+  save(
+    {
+      ...resume,
+      summary: { ...resume.summary, day: 5, phase: 'morning' },
+      draft: null,
+      letters: [
+        { ...earlier, id: '4ORI', dueDay: 4, replyOrder: 2, reply: 'A new star' },
+        {
+          ...earlier,
+          id: '2ROW',
+          visitor: 'ROW',
+          dueDay: 2,
+          late: true,
+          replyOrder: 1,
+          reply: 'Land ahead',
+        },
+        earlier,
+      ],
+    },
+    3,
+  );
+  open();
+  await inspect('Continue');
+  expect(document.body.textContent).toMatch(/Rowan.*Land ahead.*Orion.*A new star/);
+  expect(screen.queryByText(/Old news/)).toBeNull();
+});
+
+it('waits for explicit confirmation of new late fees and returns to a letter without closing', async () => {
+  const api = createApi(Trick({ id }));
+  const room = new Workshop(api);
+  save(
+    {
+      ...resume,
+      summary: { ...resume.summary, day: 2, phase: 'night' },
+      letters: [{ ...resume.letters[0], id: '2ELA', visitor: 'ELA', dueDay: 2 }],
+    },
+    1,
+  );
+  await room.refresh();
+  const night = room.view!.workshop;
+  const ledger = {
+    revision: 19,
+    warnings: ['2ELA'],
+    outstanding: [{ ...night.letters[0], onTimeFee: 100, lateFee: 90 }],
+  };
+  const mail = vi.fn();
+  render(EndDay, { save: night, summary: night.summary!, room, ledger, mail });
+  await inspect('End day');
+  const dialog = screen.getByRole<HTMLDialogElement>('alertdialog');
+  expect(dialog.textContent).toMatch(/Elara.*100 G.*90 G/);
+  dialog.returnValue = '2ELA';
+  dialog.close();
+  expect(mail).toHaveBeenCalledWith('2ELA');
+  expect((await api.workshop()).revision).toBe(19);
+  await inspect('End day');
+  dialog.returnValue = 'confirm';
+  dialog.close();
+  await waitFor(() => expect(room.view?.workshop.summary?.day).toBe(3));
+  expect(room.view!.workshop.letters.find((l) => l.id === '2ELA')?.late).toBe(true);
+});
+
+it('focuses Check again when closing and the receipt both lose their replies', async () => {
+  const api = createApi(Trick({ id }));
+  save(
+    {
+      ...resume,
+      summary: { ...resume.summary, day: 2, phase: 'night' },
+      draft: null,
+      letters: [],
+    },
+    1,
+  );
+  const send = api.endDay;
+  const closed = vi.spyOn(api, 'endDay').mockImplementationOnce(async (fields) => {
+    await send(fields);
+    throw new Error('Lost reply');
+  });
+  vi.spyOn(api, 'receipt').mockRejectedValueOnce(new Error('Offline'));
+  render(App, { api });
+  await inspect('Continue');
+  await inspect('End day');
+  const retry = await screen.findByRole('button', { name: 'Check again' });
+  expect(document.activeElement === retry).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'End day' }).disabled).toBe(true);
+  await fireEvent.click(retry);
+  expect(await screen.findByRole('heading', { name: 'Day 3 · morning' })).toBeTruthy();
+  expect(closed).toHaveBeenCalledTimes(1);
+});
+
+it('finishes Orion’s lesson and reopens the independent morning through the Workshop', async () => {
+  const api = createApi(Trick({ id }));
+  render(App, { api });
+  async function choose(name: string) {
+    const button = await screen.findByRole<HTMLButtonElement>(
+      'button',
+      { name },
+      { timeout: 3000 },
+    );
+    await waitFor(() => expect(button.matches(':disabled, [aria-disabled=true]')).toBe(false));
+    await fireEvent.click(button);
+  }
+  await choose('New game');
+  await choose('Shuttle');
+  await choose('Ring');
+  await choose('Open Orion’s seal');
+  await choose('Accept');
+  await screen.findByText('Next socket · Foundation');
+  await choose('Preview at Loom');
+  await choose('Restore suggestion');
+  await choose('Weave for 1 AP');
+  const review = await screen.findByRole<HTMLDialogElement>('alertdialog', { name: /Orion/ });
+  review.returnValue = 'confirm';
+  review.close();
+  await screen.findByRole('heading', { name: /A dream for Orion.*92%/ }, { timeout: 3000 });
+  await choose('Workshop');
+  await choose('Begin night');
+  await screen.findByRole('heading', { name: 'Night ledger' });
+  await choose('Review Orion’s dream');
+  await choose('Deliver');
+  await waitFor(async () => expect((await api.workshop()).summary?.gold).toBe(219));
+  await choose('Workshop');
+  await choose('End day');
+  await screen.findByRole('heading', { name: 'Day 2 · morning' }, { timeout: 3000 });
+  expect(screen.getByText(/219 G · 6 of 6 AP/)).toBeTruthy();
+  cleanup();
+  render(App, { api });
+  await choose('Continue');
+  expect(
+    await screen.findByText('Orion · “I counted a new star.” Light the telescope.'),
+  ).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Resume Loom' })).toBeNull();
+  const morning = await api.workshop();
+  expect(morning.letters.filter((l) => l.status === 'available')).toHaveLength(8);
+  expect(morning.unlocks).toContain('map');
+  expect(screen.getByRole('heading', { name: 'Highlighted letters' })).toBeTruthy();
+  expect(screen.getAllByRole('button', { name: /Open .*’s seal/ })).toHaveLength(4);
+  await choose('All visitors');
+  expect(await screen.findByRole('heading', { name: 'Earlier replies' })).toBeTruthy();
+  expect(await api.overview()).toBe(1);
+}, 15000);

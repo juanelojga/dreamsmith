@@ -669,3 +669,25 @@ it('rejects a ledger from another revision and refreshes the Workshop before ret
   expect(store.view?.workshop.revision).toBe(2);
   expect((await store.readLedger(1, 2)).closing).toBe(120);
 });
+
+it('recovers a single close and rejects an old deadline review', async () => {
+  const api = createApi(Trick({ id: 'com.juanelojga.dreamsmith' }));
+  const night = { ...saved, summary: { ...saved.summary!, phase: 'night' as const, day: 3 } };
+  localStorage.setItem('mock-' + api.trickId, JSON.stringify({ workshop: night, count: 1 }));
+  const room = new Workshop(api);
+  await room.refresh();
+  const send = api.endDay;
+  const attempts = vi.spyOn(api, 'endDay').mockImplementationOnce(async (fields) => {
+    await send(fields);
+    throw new Error('Lost reply');
+  });
+  await Promise.all([room.endDay(night, true), room.endDay(night, true)]);
+  expect(room.recovery).toMatchObject({ phase: 'confirmed', event: 'end_day', recovered: true });
+  expect(room.view?.workshop.summary).toMatchObject({ day: 4, gold: 115, phase: 'morning' });
+  await room.endDay(night, true);
+  expect(room.recovery).toMatchObject({
+    phase: 'failed',
+    message: 'The Workshop changed. Review it and try again.',
+  });
+  expect(attempts).toHaveBeenCalledTimes(1);
+});

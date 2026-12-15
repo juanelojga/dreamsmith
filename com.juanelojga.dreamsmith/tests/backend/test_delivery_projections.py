@@ -151,3 +151,30 @@ class DeliveryProjectionTest(unittest.TestCase):
         self.mark_crafted_letters_late()
         self.assertEqual(self.deliver("3MER", 1)["payout"], 77)
         self.assertIn("market", trick.call("workshop", app_support=self.data)["unlocks"])
+
+    def test_three_replies_follow_the_delivery_queue_and_keep_the_original_close(self) -> None:
+        for revision, order in enumerate(("3MER", "3CLK", "3KEE"), 1):
+            self.assertTrue(self.deliver(order, revision)["ok"])
+        result = trick.call(
+            "end_day",
+            app_support=self.data,
+            payload={"request_id": "close", "revision": 4, "accept_late": False},
+        )
+        self.assertEqual([reply["visitor"] for reply in result["replies"]], ["MER", "CLK", "KEE"])
+        self.assertEqual(result["changes"]["discoveries"], ["C06", "C02", "C07"])
+        self.assertEqual(result["balance"], 484)
+        morning = trick.call("workshop", app_support=self.data)
+        self.assertEqual(
+            {
+                letter["visitor"]: letter.get("replyOrder")
+                for letter in morning["letters"]
+                if letter["status"] == "resolved"
+            },
+            {"MER": 1, "CLK": 2, "KEE": 3},
+        )
+        ledger = trick.call("ledger", app_support=self.data, params={"day": "3"})
+        self.assertTrue(ledger["closed"])
+        self.assertEqual(ledger["closing"], 484)
+        self.assertEqual(
+            [line["dream"] for line in ledger["lines"] if line["kind"] == "Delivery"], [3, 2, 1]
+        )

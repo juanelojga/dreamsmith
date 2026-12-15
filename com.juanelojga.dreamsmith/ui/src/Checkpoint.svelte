@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { SupplyPlace } from './Supplies.svelte';
   import { starterStock } from './lib/starters';
+  import { outstanding } from './lib/counter';
   import type { Draft, WorkshopReply } from './lib/api';
   import type { Workshop } from './lib/workshop.svelte';
   import Seal from './Seal.svelte';
@@ -21,6 +22,12 @@
     room: Workshop;
   } = $props();
   let letters = $derived(save.letters);
+  const independent = $derived((save.summary?.day ?? 1) > 1);
+  const featured = $derived(letters.filter((l) => l.highlighted && l.status === 'available'));
+  const counter = $derived(independent ? outstanding(letters) : letters);
+  const replies = $derived(
+    letters.filter((l) => l.replyOrder).sort((a, b) => a.replyOrder! - b.replyOrder!),
+  );
   const jars: Record<string, { name: string }> = ingredients;
   const names: Record<string, { name: string }> = visitors;
   const destinations: Record<string, { title: string }> = scenes;
@@ -134,7 +141,12 @@
     </article>
   {/if}
 {/if}
-{#each letters as letter (letter.id)}
+{#if independent && save.summary?.phase === 'morning' && !(room.recovery?.phase === 'confirmed' && room.recovery.result.replies)}
+  {#each replies as reply (reply.id)}
+    <p>{names[reply.visitor].name} · {reply.reply}</p>
+  {/each}
+{/if}
+{#each counter as letter (letter.id)}
   <article>
     {#if draft?.order === letter.id}<p>Current Commission</p>{/if}
     <h3>
@@ -161,7 +173,40 @@
   </article>
 {/each}
 
+{#if independent}
+  {#if featured.length && save.summary?.phase !== 'night'}
+    <h2>Highlighted letters</h2>
+    <div class="highlights">
+      {#each featured as letter (letter.id)}
+        <button
+          type="button"
+          class="pana-button pana-button--secondary"
+          id={'open-' + letter.id}
+          aria-label={'Open ' + names[letter.visitor].name + '’s seal'}
+          onclick={() => mail(letter.id)}
+        >
+          {names[letter.visitor].name}
+        </button>
+      {/each}
+    </div>
+  {/if}
+  <button
+    type="button"
+    id="all-visitors"
+    class="pana-button pana-button--secondary"
+    onclick={() => mail(null)}
+  >
+    All visitors
+  </button>
+{/if}
+
 <style>
+  .highlights {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--pana-space-2);
+    margin-bottom: var(--pana-space-2);
+  }
   .seal {
     display: flex;
     align-items: center;

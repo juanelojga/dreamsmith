@@ -3,6 +3,7 @@
 //
 // In the browser console:
 //   localStorage.mockMode = 'empty' | 'error' | 'slow' | 'unreadable' | ''   then reload
+import { closeDay, workshopLetters, type DawnState } from './dawn';
 import { recordTransfers, readLedger, type LedgerHistory } from './ledger';
 import { readPreview, payout, evaluate } from './preview';
 import { readSupplies } from './supplies';
@@ -16,6 +17,7 @@ import { heading, publicPage, readable } from './book';
 import type {
   Deliver,
   DeliverReply,
+  EndDay,
   Phase,
   PhaseReply,
   Weave,
@@ -24,7 +26,6 @@ import type {
   SaveDraftReply,
   AskClue,
   AskClueReply,
-  BookPage,
   CommissionReply,
   Decision,
   DecideReply,
@@ -42,20 +43,24 @@ import type {
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 
 type EventInput =
-  Deliver | Phase | Preferences | NewGame | RepairLoom | AskClue | Decision | SaveDraft | Weave;
+  | EndDay
+  | Deliver
+  | Phase
+  | Preferences
+  | NewGame
+  | RepairLoom
+  | AskClue
+  | Decision
+  | SaveDraft
+  | Weave;
 
-interface Db extends LedgerHistory {
-  deliveryOrders?: string[];
-  deliveries?: number;
-  visitedRoutes?: string[];
+interface Db extends LedgerHistory, DawnState {
   count: number;
-  discoveries?: string[];
+  visitedRoutes?: string[];
+  deliveries?: number;
   stock?: Record<string, number>;
-  bundleClaimed?: boolean;
   traded?: boolean;
   workshop?: WorkshopReply;
-  book?: BookPage[];
-  dreams?: (Dream & { run: number })[];
   receipts?: Record<
     string,
     {
@@ -69,12 +74,11 @@ interface Db extends LedgerHistory {
 const KEY = 'mock-com.juanelojga.dreamsmith';
 const seed = (): Db => ({ count: 0 });
 
-function workshop(db: Db): WorkshopReply {
+function workshop(db: Db, ranked = false): WorkshopReply {
   if (db.workshop) {
-    const letters = db.workshop.letters
-      .filter((l) => l.status !== 'declined' && l.status !== 'expired')
-      .map((letter) => (letter.status === 'resolved' ? letter : { ...letter, reply: null }));
-    return { ...db.workshop, letters };
+    const { letters, summary } = db.workshop;
+    const dawn = ranked && summary ? db.closedDays?.[summary.day - 1] : undefined;
+    return { ...db.workshop, letters: workshopLetters(letters, ranked ? db.highlights : [], dawn) };
   }
   return {
     ok: true,
@@ -104,6 +108,7 @@ const common = {
 };
 const schemas = {
   deliver: { ...common, order: 'text' } satisfies Record<keyof Deliver, string>,
+  end_day: { ...common, accept_late: 'true or false' } satisfies Record<keyof EndDay, string>,
   phase: { ...common, to: 'text' } satisfies Record<keyof Phase, string>,
   weave: { ...common, order: 'text', slots: 'text' } satisfies Record<keyof Weave, string>,
   save_draft: {
@@ -167,16 +172,22 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
   if (current.revision !== revision)
     return reject('The Workshop changed. Review it and try again.');
   const outcome =
-    'scene' in payload
-      ? checkpoint(db, workshop(db), payload)
-      : 'slots' in payload
-        ? weave(db, current, payload)
-        : event === 'deliver'
-          ? deliver(db, current, payload as Deliver)
-          : applyEvent(current, payload);
+    'accept_late' in payload
+      ? closeDay(db, current, payload)
+      : 'scene' in payload
+        ? checkpoint(db, workshop(db), payload)
+        : 'slots' in payload
+          ? weave(db, current, payload)
+          : event === 'deliver'
+            ? deliver(db, current, payload as Deliver)
+            : applyEvent(current, payload);
   if (!outcome.ok) return outcome;
   const { result, updated } = outcome;
   if (event === 'new_game') {
+    db.highlights = [];
+    db.featured = {};
+    delete db.latestNeighbor;
+    delete db.latestRoute;
     db.visitedRoutes = [];
     db.discoveries = [];
     db.deliveries = 0;
@@ -184,7 +195,7 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
     db.stock = Object.fromEntries(starterStock.map(({ item, quantity }) => [item, quantity]));
     db.bundleClaimed = db.traded = false;
   }
-  recordTransfers(db, event, result);
+  recordTransfers(db, event, current, result);
   db.workshop = { ...current, ...updated, revision: result.revision, summary: result.summary };
   db.receipts = {
     ...db.receipts,
@@ -401,7 +412,10 @@ function deliver(db: Db, current: WorkshopReply, { request_id, revision, order }
   return { ok: true as const, result, updated };
 }
 
-function applyEvent(current: WorkshopReply, payload: Exclude<EventInput, SaveDraft | Weave>) {
+function applyEvent(
+  current: WorkshopReply,
+  payload: Exclude<EventInput, SaveDraft | Weave | EndDay>,
+) {
   if ('replace' in payload) return startWorkshop(current, payload);
   if ('music' in payload) return savePreferences(current, payload);
   if ('to' in payload) return changePhase(current, payload);
@@ -618,7 +632,7 @@ const acknowledgement = new Map([
 const handlers: { query: Record<string, Handler>; event: Record<string, Handler> } = {
   query: {
     overview: (db) => ({ ok: true, count: db.count }),
-    workshop: (db) => workshop(db),
+    workshop: (db) => workshop(db, true),
     receipt: (db, { request_id }, role) => {
       if (typeof request_id !== 'string') return { ok: false, error: 'Missing request_id.' };
       if (blank.test(request_id)) return { ok: false, error: 'A request ID is required.' };
@@ -730,11 +744,22 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     weave: (db, input) => commit(db, 'weave', input),
     phase: (db, input) => commit(db, 'phase', input),
     deliver: (db, input) => commit(db, 'deliver', input),
+    end_day: (db, input) => commit(db, 'end_day', input),
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
 };
 
-const read = (): Db => JSON.parse(localStorage.getItem(KEY) || 'null') || seed();
+function read(): Db {
+  const db: Db = JSON.parse(localStorage.getItem(KEY) || 'null') || seed();
+  // Earlier mock saves stored the Workshop presentation directly on the letters.
+  if (db.workshop && !db.highlights && db.workshop.letters.some((l) => l.highlighted)) {
+    const letters = db.workshop.letters;
+    db.highlights = letters.filter((l) => l.highlighted).map((l) => l.id);
+    for (const letter of letters) delete letter.highlighted;
+    letters.sort((a, b) => b.dueDay - a.dueDay || a.id.localeCompare(b.id));
+  }
+  return db;
+}
 const write = (db: Db) => localStorage.setItem(KEY, JSON.stringify(db));
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

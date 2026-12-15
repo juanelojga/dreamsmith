@@ -4,6 +4,7 @@
   import type { Workshop } from './lib/workshop.svelte';
   import { pana } from './lib/design';
   import Icon from './lib/Icon.svelte';
+  import EndDay from './EndDay.svelte';
   import ReadError from './ReadError.svelte';
 
   let {
@@ -202,6 +203,7 @@
         </button>
       </div>
     {/each}
+    {#if !ledger.closed}<EndDay {room} {save} {summary} {ledger} {mail} {refreshing} />{/if}
   {/if}
 </div>
 

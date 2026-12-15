@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ingredients, visitors, domains } from '../../backend/catalog-1.json';
   import Icon from './lib/Icon.svelte';
-  import { deliverEvent, decisionEvent, repairEvent, phaseEvent } from './lib/api';
+  import { endDayEvent, deliverEvent, decisionEvent, repairEvent, phaseEvent } from './lib/api';
   import type { Workshop } from './lib/workshop.svelte';
 
   let { room }: { room: Workshop } = $props();
@@ -19,7 +19,7 @@
   );
   let banner = $state<HTMLDivElement>();
   $effect(() => {
-    if (!banner || !slots || status?.phase === 'confirmed') return;
+    if (!banner) return;
     if (status?.phase === 'uncertain') banner.querySelector('button')?.focus();
     else if (status?.phase === 'failed') banner.scrollIntoView?.({ block: 'nearest' });
   });
@@ -48,7 +48,10 @@
       <div class="pana-banner__content">
         <div class="pana-banner__title">
           {#if status.phase === 'confirmed'}
-            {#if status.event === phaseEvent && result?.summary}
+            {#if status.event === endDayEvent && result?.summary}
+              {status.recovered ? 'Receipt · ' : ''}Day {result.summary.day} begins · {result
+                .summary.gold} G · {result.summary.ap} AP
+            {:else if status.event === phaseEvent && result?.summary}
               {status.recovered ? 'Receipt' : 'Saved'} · Day {result.summary.day} · {result.summary
                 .phase}
             {:else if status.event === deliverEvent && result?.letter}
@@ -93,6 +96,15 @@
             {#each result.changes.stock ?? [] as gift (gift.item)}
               <p>Tree gift · {jars[gift.item].name}</p>
             {/each}
+          </div>
+        {:else if result?.replies}
+          <div class="pana-banner__description">
+            {#each result.replies as reply (reply.visitor)}
+              <p>{names[reply.visitor].name} · {reply.text}</p>
+            {/each}
+            {#if result.summary?.day === 2}
+              <p>The map, stall and journal are open. Meet all eight visitors in Correspondence.</p>
+            {/if}
           </div>
         {:else if result?.run}
           <div class="pana-banner__description">Workshop {result.run} · First morning</div>

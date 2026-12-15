@@ -1,4 +1,10 @@
 <script lang="ts">
+  import { visitors } from '../../backend/catalog-1.json';
+  import type { Letter } from './lib/api';
+  let { letters = [] }: { letters?: Letter[] } = $props();
+  const telescope = $derived(
+    letters.some((letter) => letter.visitor === 'ORI' && letter.reply === visitors.ORI.replies[0]),
+  );
   const stars = Array.from({ length: 65 }, (_, i) => i);
 </script>
 
@@ -87,6 +93,20 @@
   <path stroke="#332044" fill="#332044" d="M350 209v34m-29 0h42l-9 5h-23z" />
   <path fill="#14152f" d="M0 287H540V330H0z" />
   <path stroke="#b57055" stroke-width="2" d="M0 287H540" />
+  {#if telescope}
+    <g transform="translate(378 192)" stroke-linejoin="round">
+      <circle cx="-35" cy="-22" r="54" fill="url(#glow)" />
+      <path d="M-34 95 0 3 33 95M0 3V95" stroke-width="7" stroke="#261e39" fill="none" />
+      <path d="M-34 95 0 3 33 95" stroke-width="2" stroke="#efbc78" fill="none" />
+      <g transform="rotate(27)" stroke="#30213f" stroke-width="3">
+        <path d="M-44-12H10V12H-44z" fill="#955337" />
+        <path d="M10-8H34V8H10zM34-5H48V5H34z" fill="#edb46d" />
+        <path d="M-51-16H-40V16H-51zM-11-13H-2V13H-11z" fill="#f2c484" />
+        <ellipse cx="-51" rx="5" ry="15" fill="#fff6b1" />
+        <circle cy="11" r="7" fill="#e3a868" />
+      </g>
+    </g>
+  {/if}
   <!-- Cat and a curl of loose thread on the sill. -->
   <g fill="#14152f">
     <path

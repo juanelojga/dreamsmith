@@ -13,6 +13,9 @@ export interface Summary {
 }
 
 export interface Letter {
+  highlighted?: boolean;
+  /** One-based delivery order for replies opened at the latest dawn. */
+  replyOrder?: number;
   id: string;
   visitor: string;
   request: string;
@@ -43,6 +46,16 @@ export interface DeliverReply extends WorkshopEvent {
   letter: Letter;
   payout: number;
   influenceDelta: number[];
+}
+
+export const endDayEvent = 'end_day';
+export type EndDay = { request_id: string; revision: number; accept_late: boolean };
+export interface EndDayReply extends WorkshopEvent {
+  summary: Summary;
+  closedDay: number;
+  balance: number;
+  replies: BookPage['replies'];
+  letters: Letter[];
 }
 
 export const phaseEvent = 'phase';
@@ -205,6 +218,7 @@ export interface EventResult extends Result {
   settings?: Settings;
   dream?: { id: number; slots: string; match: number };
   reactions?: Reaction[];
+  replies?: BookPage['replies'];
   changes?: {
     gold: number;
     ap: number;
@@ -357,6 +371,7 @@ export function createApi(trick: TrickSdk) {
     phase: (input: Phase) => call(trick.sendEvent<PhaseReply>(phaseEvent, input)),
     deliver: (input: Deliver) => call(trick.sendEvent<DeliverReply>(deliverEvent, input)),
     ledger: (input: { day: string }) => call(trick.query<LedgerReply>('ledger', input)),
+    endDay: (input: EndDay) => call(trick.sendEvent<EndDayReply>(endDayEvent, input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

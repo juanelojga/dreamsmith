@@ -32,6 +32,8 @@ Use these terms when discussing [Dreamsmith](docs/dreamsmith.md) and its Pana in
 
 **Ledger** records a **Workshop** day’s gold, ingredients and action points. It projects the balance until the day closes.
 
+**Dawn** opens the next **Workshop** day. Visitors reply in delivery order, unfinished **Commissions** keep their places, and up to four new letters are highlighted for the day.
+
 **Receipt** is the record of a successful **Event**. It confirms the original outcome even after the **Workshop** changes.
 
 **Cycle** is the stretch of play from opening the **Workshop** or celebrating Midnight until the next celebration.

@@ -22,6 +22,11 @@
     mail: (order: string | null) => void;
     leave: () => void;
   } = $props();
+  const featured = $derived(
+    save.letters.filter((letter) => letter.highlighted && letter.status === 'available'),
+  );
+  const inbox = $derived(save.letters.filter((letter) => letter.status !== 'resolved'));
+  const history = $derived(save.letters.filter((letter) => letter.status === 'resolved'));
   let free = $derived(freePlaces(save.letters));
   async function retry() {
     const selected = room.order;
@@ -77,6 +82,7 @@
     <div class="actions">
       <button
         id="letter-loom"
+        disabled={room.decisionPending}
         type="button"
         class="pana-button pana-button--secondary"
         onclick={() => openLoom(terms.letter.id)}
@@ -117,40 +123,64 @@
   {/if}
 {/snippet}
 
+{#snippet list(letters: WorkshopReply['letters'])}
+  <ul class="pana-list pana-list--wrap pana-list--divided" role="list">
+    {#each letters as letter (letter.id)}
+      <li>
+        <button
+          class="pana-list__item pana-list__item--emphasized"
+          type="button"
+          id={'seal-' + letter.id}
+          aria-current={room.order === letter.id ? 'true' : undefined}
+          onclick={() => mail(letter.id)}
+        >
+          {#if save.settings.scale < 200}<span class="pana-list__start" aria-hidden="true">
+              <Seal visitor={letter.visitor} />
+            </span>{/if}
+          <span class="pana-list__content">
+            <span class="pana-list__title">{names[letter.visitor].name} · {letter.fee} G</span>
+            <span class="pana-list__description">
+              Due day {letter.dueDay}{letter.late ? ' · Late' : ''}{save.settings.scale >= 150
+                ? ' · ' + letter.status
+                : ''}
+            </span>
+          </span>
+          {#if save.settings.scale < 150}<span class="pana-list__end">
+              <span class="pana-badge">{letter.status}</span>
+            </span>{/if}
+        </button>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
 <div class="desk" class:reading={room.order !== null}>
   <section aria-label="Letters" class="inbox">
-    <div class="town"><Somnara /></div>
+    <div class="town"><Somnara letters={save.letters} /></div>
     <h1 tabindex="-1">Correspondence</h1>
     {#if !room.order}<p>{free} of 3 places free</p>{/if}
     {#if save.letters.length}
-      <ul class="pana-list pana-list--wrap pana-list--divided" role="list">
-        {#each save.letters as letter (letter.id)}
-          <li>
+      {#if featured.length}
+        <h2>Highlighted letters</h2>
+        <div class="actions">
+          {#each featured as letter (letter.id)}
             <button
-              class="pana-list__item pana-list__item--emphasized"
+              id={'highlight-' + letter.id}
+              class="pana-button pana-button--secondary"
               type="button"
-              id={'seal-' + letter.id}
-              aria-current={room.order === letter.id ? 'true' : undefined}
               onclick={() => mail(letter.id)}
             >
-              {#if save.settings.scale < 200}<span class="pana-list__start" aria-hidden="true">
-                  <Seal visitor={letter.visitor} />
-                </span>{/if}
-              <span class="pana-list__content">
-                <span class="pana-list__title">{names[letter.visitor].name} · {letter.fee} G</span>
-                <span class="pana-list__description">
-                  Due day {letter.dueDay}{letter.late ? ' · Late' : ''}{save.settings.scale >= 150
-                    ? ' · ' + letter.status
-                    : ''}
-                </span>
-              </span>
-              {#if save.settings.scale < 150}<span class="pana-list__end">
-                  <span class="pana-badge">{letter.status}</span>
-                </span>{/if}
+              {names[letter.visitor].name}
             </button>
-          </li>
-        {/each}
-      </ul>
+          {/each}
+        </div>
+      {/if}
+      {#if save.summary && save.summary.day > 1}<h2>All visitors</h2>{/if}
+      {@render list(inbox)}
+      {#if history.length}
+        <h2>Earlier replies</h2>
+        {@render list(history)}
+      {/if}
     {:else}
       <div class="pana-empty-state">
         <div class="pana-empty-state__icon" aria-hidden="true">
@@ -212,6 +242,10 @@
 </div>
 
 <style>
+  h2 {
+    font-size: var(--pana-font-size-heading);
+    margin: var(--pana-space-4) 0 var(--pana-space-2);
+  }
   .town {
     margin-bottom: var(--pana-space-4);
   }

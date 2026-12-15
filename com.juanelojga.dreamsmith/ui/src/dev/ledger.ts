@@ -1,4 +1,4 @@
-import type { Dream, LedgerDay, LedgerReply, Letter, WorkshopReply } from '../lib/api';
+import type { Dream, LedgerDay, LedgerReply, Letter, Summary, WorkshopReply } from '../lib/api';
 import { outstanding } from '../lib/counter';
 import { validDream } from './dream';
 import { payout } from './preview';
@@ -25,13 +25,19 @@ function totals(day: number, gold: number, lines: Line[]): LedgerDay {
 }
 
 interface Transfer {
+  summary: Summary | null;
   changes: Pick<Line, 'stock' | 'gold' | 'ap'>;
   letter?: Letter;
   influenceDelta?: number[];
 }
 
 // Called only on a fresh successful Event, never when replaying a receipt.
-export function recordTransfers(db: LedgerHistory, event: string, result: Transfer) {
+export function recordTransfers(
+  db: LedgerHistory,
+  event: string,
+  current: WorkshopReply,
+  result: Transfer,
+) {
   const { gold, ap, stock } = result.changes;
   const { letter } = result;
   if (event === 'new_game') {
@@ -49,6 +55,20 @@ export function recordTransfers(db: LedgerHistory, event: string, result: Transf
       dream: letter.dream ?? undefined,
       influenceDelta: result.influenceDelta,
     });
+  } else if (event === 'end_day' && current.summary && result.summary) {
+    const { day, gold: available, ap: unused } = current.summary;
+    const closed = totals(day, available, db.lines ?? []);
+    closed.lines.push({
+      kind: 'Overhead',
+      source: event,
+      gold: -closed.overhead,
+      ap: 0,
+      stock: [],
+    });
+    if (unused)
+      closed.lines.push({ kind: 'Unused AP', source: event, gold: 0, ap: -unused, stock: [] });
+    (db.closedDays ??= {})[day] = closed;
+    db.lines = [{ kind: 'Dawn', source: event, gold: 0, ap: result.summary.ap, stock: [] }];
   }
 }
 

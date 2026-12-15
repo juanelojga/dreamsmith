@@ -1,6 +1,7 @@
 import { Loom } from './loom.svelte';
 import {
   deliverEvent,
+  endDayEvent,
   phaseEvent,
   type Phase,
   draftEvent,
@@ -369,6 +370,11 @@ export class Workshop {
         { ...intent, replace: reviewed.summary !== null },
         this.api.newGame,
       );
+  }
+
+  async endDay(reviewed: Pick<WorkshopReply, 'revision'>, accept_late: boolean) {
+    const intent = this.reviewedIntent(reviewed);
+    if (intent) await this.submit(endDayEvent, { ...intent, accept_late }, this.api.endDay);
   }
 
   async changePhase(reviewed: WorkshopReply, to: Phase['to']) {

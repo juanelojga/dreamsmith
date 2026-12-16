@@ -2,13 +2,25 @@
 
 Dreamsmith is a cozy fantasy crafting game in development as a Pana extension, called a **trick**. In the sleeping town of Somnara, you inherit a workshop with a broken loom and an unfinished grimoire.
 
-The planned first chapter, **The First Midnight**, spans seven nights. You’ll take commissions from townspeople, weave memories and emotions into dreams, and see how each delivery changes the town. The [game design document](docs/dreamsmith.md) covers the crafting rules, characters, and progression.
+In **The First Midnight**, you take commissions from townspeople, weave memories and emotions into dreams, and see how your deliveries change the town. The [gameplay spec](docs/dreamsmith-spec.md) covers the crafting rules, characters and progression.
 
-## What works today
+## Play the first morning
 
-The [Dreamsmith trick](com.juanelojga.dreamsmith/) can start a Workshop or continue a saved one. New game asks before replacing an active save. Starting over keeps your settings, lifetime dream count (including older installations) and Book of Years pages. It clears the old draft and personal stories. The first morning opens with a broken Loom, 120 G, 6 AP and six starter jars. Drag the shuttle to the ring or select them in order to mend the Loom for free and reveal Orion’s letter. Open the seal or choose Correspondence to inspect the request, motifs and target traits. Open Meet to ask for a free clue without reserving a place. A crafted dream shows its match, projected payout and trust change. Accept a Commission to save its clue and reserve one of three places until delivery. Later keeps the offer open. Decline closes it for today without costing trust. Orion’s first letter cannot be declined. Accept it to see the first socket and suggested recipe. Weaving is still planned.
+1. Start a new [Workshop](com.juanelojga.dreamsmith/) with 120 G, 6 AP and six kinds of ingredients. Drag the shuttle to the ring or select each in order to mend the Loom for free.
+2. Open Orion’s seal. Meet him for a free clue, then accept his Commission and choose **Preview at Loom**. An accepted letter holds one of three counter places until delivery.
+3. Fill the five sockets, or choose **Restore suggestion** to try Forgotten Melody, Moonlight Fragment, Bottled Laughter, Ocean Whisper and Silent Pearl. The suggested order scores 92%. Review the cost and confirm **Weave now** to spend one of each ingredient and 1 AP.
+4. In the Workshop, choose **Begin night** and review Orion’s dream. **Hold** returns to the ledger. **Deliver** pays 99 G, adds 8 trust and 92 Harmony, and closes crafting until dawn.
+5. Review **Transfers** and choose **End day**. Overhead is waived for the first two days. Orion’s reply arrives on day 2 with a telescope in the window, 219 G and 6 AP. Open a highlighted letter or choose **All visitors** to meet all eight neighbors.
 
-After repair, open the Vault to inspect any of the 25 jars, including empty ones. Take to Loom carries a selection without reserving stock. In a save past Orion’s lesson, the map shows each route’s guaranteed find and possible bonuses. The stall lets you compare prices, check a free bundle and review a barter. These views are read-only. Town supplies appear separately when the Midnight Tree blooms.
+Later, you can leave an offer open or decline it that day without losing trust. The ledger compares both fees before unfinished work becomes late. Carrying a letter reduces the fee once and keeps its counter place. From the third close, overhead takes up to 5 G, capped at the available balance.
+
+The [first morning verification report](docs/m1-verification.md) covers fresh and upgraded saves, interrupted actions and screenshots in both themes.
+
+## Saves and stations
+
+New game asks before replacing an active save. Starting over keeps settings, the lifetime dream count (including older installations) and Book of Years pages. It clears the old draft and personal stories.
+
+After repair, open the Vault to inspect any of the 25 jars, including empty ones. Take to Loom carries a selection without reserving stock. After Orion’s reply, the map shows each route’s guaranteed find and possible bonuses. The stall lets you compare prices, check a free bundle and review a barter. These views are read-only. Town supplies appear separately when the Midnight Tree blooms.
 
 The Loom and Midnight Tree share a checkpoint. Edits save after 500 ms of inactivity and when leaving a station. Practice drafts keep their empty Commission and neither station reserves ingredients. Open Pause to save and return to the title. Continue shows the saved station and lets you resume editing. When chat changes the Workshop during an edit, load the saved version or review your draft against the latest supplies.
 

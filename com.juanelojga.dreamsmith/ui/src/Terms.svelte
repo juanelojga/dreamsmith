@@ -1,10 +1,11 @@
 <script lang="ts">
   import { visitors, ingredients } from '../../backend/catalog-1.json';
   import { pana } from './lib/design';
+  import DreamStill from './DreamStill.svelte';
   import Recovery from './Recovery.svelte';
   import LetterArt from './LetterArt.svelte';
   import Icon from './lib/Icon.svelte';
-  import { askEvent, type CommissionReply, type WorkshopReply } from './lib/api';
+  import { deliverEvent, askEvent, type CommissionReply, type WorkshopReply } from './lib/api';
   import type { Workshop } from './lib/workshop.svelte';
   let {
     terms,
@@ -21,7 +22,8 @@
   } = $props();
   let letter = $derived(terms.letter);
   const names: Record<string, { name: string }> = visitors;
-  const jars: Record<string, { name: string }> = ingredients;
+  const jars: Record<string, { name: string; motif: string }> = ingredients;
+  let motifs = $derived(terms.dream?.slots.split(',').map((id) => jars[id].motif) ?? []);
   const sequence = (slots: string) =>
     slots
       .split(',')
@@ -146,6 +148,9 @@
     {#if terms.dream}
       <div class="dream">
         <h3>A dream for {name} <span class="pana-badge">{terms.dream.match}% match</span></h3>
+        {#if save.summary?.phase === 'night' && letter.status === 'crafted'}
+          <DreamStill {motifs} />
+        {/if}
         {#if terms.projectedPayout !== null && terms.trustDelta !== null}
           <p>
             Projected payout · {terms.projectedPayout} G{letter.late
@@ -158,8 +163,11 @@
               : ''}{terms.trustDelta})
           </p>
         {:else if letter.payout !== null}
-          <p>Paid · {letter.payout} G · Trust {letter.trust}</p>
+          <p id="delivery-result" tabindex="-1">Paid · {letter.payout} G · Trust {letter.trust}</p>
           {#if letter.status === 'delivered'}<p>Reply due at dawn.</p>{/if}
+          {#if room.recovery?.phase === 'confirmed' && room.recovery.event === deliverEvent && room.recovery.result.letter?.dream === terms.dream.id}
+            <Recovery {room} />
+          {/if}
         {/if}
         <p>Recipe {terms.dream.recipe} · Woven day {terms.dream.day}</p>
         <p>{sequence(terms.dream.slots)}</p>

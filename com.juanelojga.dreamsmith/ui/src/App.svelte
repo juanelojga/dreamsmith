@@ -9,7 +9,7 @@
   import Correspondence from './Correspondence.svelte';
   import Book from './Book.svelte';
   import ReadError from './ReadError.svelte';
-  import type { BookSelection } from './lib/workshop.svelte';
+  import type { BookSelection, LedgerSelection } from './lib/workshop.svelte';
   import { Workshop } from './lib/workshop.svelte';
   import Supplies, { type SupplyPlace } from './Supplies.svelte';
   import StationMenu from './StationMenu.svelte';
@@ -26,6 +26,7 @@
   export const submit = room.submit.bind(room);
 
   let save = $derived(room.view?.workshop);
+  const windowLetters = $derived(save?.letters);
   let summary = $derived(save?.summary);
   let draft = $derived(room.draft);
   let errorTitle = $derived(save ? 'Refresh failed' : 'Workshop unavailable');
@@ -77,7 +78,7 @@
       if (draft?.scene === '30') return navigate(0);
     }
     opened = inside ? null : run;
-    if (opened && (checkpoint?.scene === '02' || summary?.phase !== 'morning'))
+    if (opened && (checkpoint?.scene === '02' || summary?.phase !== 'morning' || summary.day > 1))
       void focusCheckpoint();
   }
 
@@ -147,6 +148,7 @@
     focus?: string;
     scroll?: number;
     expanded?: number[];
+    ledger?: LedgerSelection | null;
   }
 
   // A chat update can retire a letter while its detail is open.
@@ -163,6 +165,7 @@
   async function show(place: Place) {
     opened = place.opened;
     destination = place;
+    room.ledgerSelection = place.ledger ?? null;
     const loom =
       browsing?.scene === 'loom' ? room.openLoom(browsing.order, browsing.item) : room.closeLoom();
     const loading =
@@ -178,6 +181,11 @@
     if (place.selection === null && opened === summary?.run) dismissed = chapter;
     await Promise.all([room.readBook(place.selection), readingLetter, loading, loom]);
     await tick();
+    // Back can target a transfer list or a letter button rendered by the Ledger query.
+    if (place.ledger !== undefined && room.ledgerReady) {
+      await room.ledgerReady;
+      await tick();
+    }
     if (
       room.selection !== place.selection ||
       room.order !== order ||
@@ -206,6 +214,11 @@
 
   function mail(order: string | null) {
     navigate(null, order);
+  }
+
+  async function openLedger() {
+    if (!inside || browsing || reading) await navigate(null);
+    document.getElementById('phase-heading')?.focus();
   }
 
   function browse(place: SupplyPlace) {
@@ -243,6 +256,7 @@
       focus: document.activeElement?.id,
       scroll: window.scrollY,
       expanded: disclosures().flatMap((section, index) => (section.open ? [index] : [])),
+      ledger: room.ledgerReady ? room.ledgerSelection : undefined,
     };
   }
 
@@ -256,7 +270,7 @@
       opened: selection === null ? (summary?.run ?? null) : opened,
     };
     history.pushState(place, '');
-    void show(place);
+    await show(place);
   }
 
   onMount(() => {
@@ -285,7 +299,7 @@
     {#key summary.run}
       <div class="station-actions">
         {#if (browsing || reading) && save}
-          <StationMenu {save} {browse} openLetters={() => mail(null)} />
+          <StationMenu {save} {browse} openLetters={() => mail(null)} {openLedger} />
         {/if}
         <Pause {room} {summary} {parentScene} {title} />
       </div>
@@ -315,7 +329,7 @@
   {:else}
     <div class="panes" class:opening={!save}>
       <div class="title-page">
-        {#if !inside || checkpoint?.scene !== '02'}<Somnara />{/if}
+        {#if !inside || checkpoint?.scene !== '02'}<Somnara letters={windowLetters} />{/if}
         {#if !save}
           {#if !room.error}
             <div role="status" class="opening-status">
@@ -343,7 +357,7 @@
               <h1 tabindex="-1">Day {summary.day} · {summary.phase}</h1>
               <p>Cycle {summary.cycle} · {summary.gold} G · {summary.ap} of 6 AP</p>
               <p>{save.nextStep}</p>
-              <div id="checkpoint" hidden={!inside}>
+              <div id="checkpoint" class:independent={summary.day > 1} hidden={!inside}>
                 {#if inside}
                   {#if summary.repaired}
                     <DayPhase {room} {save} {summary} {mail} {browse} />
@@ -417,7 +431,7 @@
       </div>
       {#if save}
         {#key summary?.run}
-          <Stations {save} {browse} openLetters={() => mail(null)} />
+          <Stations {save} {browse} openLetters={() => mail(null)} {openLedger} />
         {/key}
       {/if}
     </div>

@@ -1,9 +1,7 @@
 """Phase changes and Workshop guidance across reloads."""
 
-import sqlite3
 import tempfile
 import unittest
-from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -17,10 +15,6 @@ class PhaseTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.data = Path(temp.name)
         trick.call("new_game", app_support=self.data, payload=START)
-
-    def seed(self, script: str) -> None:
-        with closing(sqlite3.connect(self.data / "data.db")) as conn:
-            conn.executescript(script)
 
     def phase(self, revision: int, to: str, request: str = "move") -> dict[str, Any]:
         return trick.call(
@@ -51,15 +45,26 @@ class PhaseTest(unittest.TestCase):
         self.assertEqual(night["letters"], afternoon["letters"])
         self.assertEqual(night["summary"], {**afternoon["summary"], "phase": "night"})
 
-        self.seed("""
-            UPDATE commissions SET status='delivered', delivered_day=1, payout=99 WHERE id='1ORI';
-            UPDATE worlds SET gold=219;
-        """)
+        payment = trick.call(
+            "deliver",
+            app_support=self.data,
+            payload={
+                "request_id": "pay",
+                "revision": 5,
+                "order": "1ORI",
+            },
+        )
+        self.assertEqual(payment["payout"], 99)
+        self.assertEqual(payment["letter"]["trust"], 8)
+        self.assertIsNone(payment["letter"]["reply"])
+        self.assertEqual(payment["influenceDelta"], [0, 0, 0, 0, 92, 0])
         delivered = trick.call("workshop", app_support=self.data)
         self.assertEqual(
-            self.phase(5, "afternoon")["error"], "You cannot do that in this part of the day."
+            self.phase(6, "afternoon")["error"], "You cannot do that in this part of the day."
         )
         self.assertEqual(trick.call("workshop", app_support=self.data), delivered)
+        self.assertEqual(delivered["summary"]["gold"], 219)
+        self.assertEqual(delivered["influence"], payment["influenceDelta"])
         self.assertEqual(delivered["nextStep"], "Close the ledger for Orion's reply.")
 
     def test_night_keeps_a_complete_preview_readable_until_crafting_reopens(self) -> None:

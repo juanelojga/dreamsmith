@@ -9,7 +9,7 @@ from io import StringIO
 from pathlib import Path
 from typing import Any
 
-from app import read_ledger, trick
+from app import trick
 from pana_trick import Trick
 from saves import (
     ACCEPT,
@@ -1000,22 +1000,44 @@ class LedgerTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.data = Path(temp.name)
-        # Exercise Q08 through Pana without exposing the Query before delivery ships.
-        self.queries = Trick(trick.migrations)
-
-        @self.queries.handler("ledger")
-        def ledger() -> dict[str, Any]:
-            day = self.queries.param("day", int)
-            with self.queries.db() as conn:
-                conn.execute("PRAGMA query_only = ON")
-                return read_ledger(conn, day)
 
     def ledger(self, day: str) -> dict[str, Any]:
-        return self.queries.call("ledger", app_support=self.data, params={"day": day})
+        return trick.call("ledger", app_support=self.data, params={"day": day})
 
     def seed(self, script: str) -> None:
         with closing(sqlite3.connect(self.data / "data.db")) as conn:
             conn.executescript(script)
+
+    def test_ledger_traces_late_payout_and_influence_to_the_woven_dream(self) -> None:
+        trick.call("new_game", app_support=self.data, payload=START)
+        rowan_morning(self.data)
+        self.seed("DROP TRIGGER no_discovery; UPDATE commissions SET late=1 WHERE id='2ROW';")
+        for revision, (name, params) in enumerate(
+            [
+                ("weave", {"order": "2ROW", "slots": "MOO,OCE,ORC,MEL,STA"}),
+                ("phase", {"to": "night"}),
+                ("deliver", {"order": "2ROW"}),
+            ],
+            1,
+        ):
+            result = trick.call(
+                name,
+                app_support=self.data,
+                payload={"request_id": name, "revision": revision, **params},
+            )
+            self.assertTrue(result["ok"], result)
+        self.assertEqual(
+            self.ledger("3")["lines"][-1],
+            {
+                "kind": "Delivery",
+                "source": "2ROW",
+                "dream": 1,
+                "gold": 124,
+                "ap": 0,
+                "stock": [],
+                "influenceDelta": [88, 0, 0, 0, 0, 0],
+            },
+        )
 
     def test_orion_projection_keeps_opening_stock_and_ap_separate_from_gold(self) -> None:
         trick.call("new_game", app_support=self.data, payload=START)

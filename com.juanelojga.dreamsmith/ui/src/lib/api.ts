@@ -13,6 +13,9 @@ export interface Summary {
 }
 
 export interface Letter {
+  highlighted?: boolean;
+  /** One-based delivery order for replies opened at the latest dawn. */
+  replyOrder?: number;
   id: string;
   visitor: string;
   request: string;
@@ -34,6 +37,25 @@ export interface Draft {
   order: string | null;
   slots: string;
   tree: string;
+}
+
+export const deliverEvent = 'deliver';
+export type Deliver = { request_id: string; revision: number; order: string };
+export interface DeliverReply extends WorkshopEvent {
+  summary: Summary;
+  letter: Letter;
+  payout: number;
+  influenceDelta: number[];
+}
+
+export const endDayEvent = 'end_day';
+export type EndDay = { request_id: string; revision: number; accept_late: boolean };
+export interface EndDayReply extends WorkshopEvent {
+  summary: Summary;
+  closedDay: number;
+  balance: number;
+  replies: BookPage['replies'];
+  letters: Letter[];
 }
 
 export const phaseEvent = 'phase';
@@ -163,22 +185,7 @@ export interface BookPage extends Celebration {
   replies: { visitor: string; text: string }[];
   recipes: { id: number; slots: string }[];
   discoveries: string[];
-  ledger: {
-    day: number;
-    opening: number;
-    revenue: number;
-    purchases: number;
-    overhead: number;
-    waived: number;
-    closing: number;
-    lines: {
-      kind: string;
-      source: string;
-      gold: number;
-      ap: number;
-      stock: { item: string; quantity: number }[];
-    }[];
-  }[];
+  ledger: (LedgerDay & { day: number })[];
   closing: number;
   forecast: {
     fits: number[];
@@ -207,10 +214,18 @@ export interface EventResult extends Result {
   summary?: Summary | null;
   letter?: Letter;
   placesLeft?: number;
+  influenceDelta?: number[];
   settings?: Settings;
   dream?: { id: number; slots: string; match: number };
   reactions?: Reaction[];
-  changes?: { gold: number; ap: number; discoveries?: string[] };
+  replies?: BookPage['replies'];
+  changes?: {
+    gold: number;
+    ap: number;
+    trust?: number;
+    stock?: { item: string; quantity: number }[];
+    discoveries?: string[];
+  };
 }
 
 export type ReceiptReply = Result & { revision: number } & (
@@ -297,6 +312,31 @@ export interface PreviewReply extends Result, Projection {
   alternatives: (Projection & { slot: number; item: string })[];
 }
 
+export interface LedgerDay {
+  opening: number;
+  revenue: number;
+  purchases: number;
+  overhead: number;
+  waived: number;
+  closing: number;
+  lines: {
+    kind: string;
+    source: string;
+    dream?: number;
+    influenceDelta?: number[];
+    gold: number;
+    ap: number;
+    stock: { item: string; quantity: number }[];
+  }[];
+}
+
+export interface LedgerReply extends Result, LedgerDay {
+  revision: number;
+  outstanding: (Letter & { onTimeFee: number; lateFee: number })[];
+  warnings: string[];
+  closed: boolean;
+}
+
 // pana:types (npm run trick:add inserts reply types above this line)
 
 export class HandlerError extends Error {}
@@ -329,6 +369,9 @@ export function createApi(trick: TrickSdk) {
     saveDraft: (input: SaveDraft) => call(trick.sendEvent<SaveDraftReply>(draftEvent, input)),
     weave: (input: Weave) => call(trick.sendEvent<WeaveReply>(weaveEvent, input)),
     phase: (input: Phase) => call(trick.sendEvent<PhaseReply>(phaseEvent, input)),
+    deliver: (input: Deliver) => call(trick.sendEvent<DeliverReply>(deliverEvent, input)),
+    ledger: (input: { day: string }) => call(trick.query<LedgerReply>('ledger', input)),
+    endDay: (input: EndDay) => call(trick.sendEvent<EndDayReply>(endDayEvent, input)),
     // pana:api (npm run trick:add inserts methods above this line)
   };
 }

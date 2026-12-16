@@ -103,7 +103,6 @@ class Handlers(unittest.TestCase):
             self.assertEqual(self.run_handler("EVENT", "new_game", **START), FIRST)
             self.assertEqual(self.run_handler("QUERY", "overview"), {"ok": True, "count": count})
 
-    @unittest.skipUnless("end_day" in MANIFEST["events"], "Requires the A14 Event (#21)")
     def test_orion_close_recovers_after_receipt_failure_and_a_lost_reply(self) -> None:
         for event, fields in (("new_game", START), ("repair_loom", MEND), ("decide", ACCEPT)):
             self.assertTrue(self.run_handler("EVENT", event, **fields)["ok"])
@@ -863,6 +862,155 @@ class Handlers(unittest.TestCase):
             {"ok": True, "revision": 6, "found": True, "event": "phase", "result": FIRST_NIGHT},
         )
         self.assertEqual(self.run_handler("QUERY", "workshop"), {**before, "revision": 6})
+
+    def test_deliver_replies(self) -> None:
+        intent = {"request_id": "pay", "revision": 5, "order": "1ORI"}
+
+        def pay(**changes: object) -> dict[str, Any]:
+            return self.run_handler("EVENT", "deliver", **{**intent, **changes})
+
+        invalid: list[tuple[dict[str, object], str]] = [
+            ({"request_id": " "}, "A request ID is required."),
+            ({}, "The Workshop changed. Review it and try again."),
+            ({"revision": 0}, "Start or continue a world first."),
+        ]
+        for change, error in invalid:
+            self.assertEqual(pay(**change), {"ok": False, "error": error})
+        self.run_handler("EVENT", "new_game", **START)
+        self.assertEqual(pay(revision=1)["error"], "That part of the Workshop is still locked.")
+        self.run_handler("EVENT", "repair_loom", **MEND)
+        self.assertEqual(
+            pay(revision=2, order="bad")["error"], "You cannot do that in this part of the day."
+        )
+        self.run_handler("EVENT", "decide", **ACCEPT)
+        self.run_handler(
+            "EVENT",
+            "weave",
+            request_id="weave",
+            revision=3,
+            order="1ORI",
+            slots=WEAVE["dream"]["slots"],
+        )
+        self.run_handler("EVENT", "phase", request_id="night", revision=4, to="night")
+        before = self.run_handler("QUERY", "workshop")
+        self.assertEqual(pay(order="ori")["error"], "That Commission is unavailable.")
+        with interrupt_receipt(self.data):
+            self.assertEqual(pay(), {"ok": False, "error": "Something went wrong. Try again."})
+        self.assertEqual(self.run_handler("QUERY", "workshop"), before)
+        self.assertFalse(self.run_handler("QUERY", "receipt", request_id="pay")["found"])
+        pay()  # Lost reply.
+        expected = {
+            "ok": True,
+            "revision": 6,
+            "request_id": "pay",
+            "summary": {**WEAVE["summary"], "phase": "night", "gold": 219},
+            "changes": {**MENDED["changes"], "discoveries": [], "gold": 99, "trust": 8},
+            "letter": {
+                **WEAVE["letter"],
+                "dream": 1,
+                "status": "delivered",
+                "payout": 99,
+                "trust": 8,
+            },
+            "payout": 99,
+            "influenceDelta": [0, 0, 0, 0, 92, 0],
+        }
+        self.assertEqual(
+            self.run_handler("QUERY", "receipt", request_id="pay"),
+            {"ok": True, "revision": 6, "found": True, "event": "deliver", "result": expected},
+        )
+        self.assertEqual(pay(), expected)
+        for fields, error in (
+            ({"order": "other"}, "This request was already used for a different action."),
+            ({"request_id": "stale"}, "The Workshop changed. Review it and try again."),
+            (
+                {"request_id": "again", "revision": 6},
+                "That step is already complete or unavailable.",
+            ),
+        ):
+            self.assertEqual(pay(**fields), {"ok": False, "error": error})
+        self.assertEqual(self.run_handler("QUERY", "workshop")["summary"], expected["summary"])
+
+    def test_ledger_replies(self) -> None:
+        for fields, message in (
+            ({}, "Missing day."),
+            ({"day": "1.5"}, "day must be a whole number."),
+            ({"day": "1"}, "Start or continue a world first."),
+        ):
+            self.assertEqual(
+                self.run_handler("QUERY", "ledger", **fields), {"ok": False, "error": message}
+            )
+        for event, payload in (("new_game", START), ("repair_loom", MEND), ("decide", ACCEPT)):
+            self.assertTrue(self.run_handler("EVENT", event, **payload)["ok"])
+        before = self.run_handler("QUERY", "workshop")
+        self.assertEqual(
+            self.run_handler("QUERY", "ledger", day="2"),
+            {"ok": False, "error": "Choose a day you have reached."},
+        )
+        expected = {
+            "ok": True,
+            "revision": 3,
+            "opening": 120,
+            "closing": 120,
+            "lines": [
+                {
+                    "kind": "Start",
+                    "source": "new_game",
+                    "gold": 0,
+                    "ap": 6,
+                    "stock": FIRST["changes"]["stock"],
+                }
+            ],
+            "revenue": 0,
+            "purchases": 0,
+            "overhead": 0,
+            "waived": 5,
+            "warnings": ["1ORI"],
+            "closed": False,
+            "outstanding": [{**ACCEPTED["letter"], "onTimeFee": 70, "lateFee": 63}],
+        }
+        for day in ("1", "\N{ARABIC-INDIC DIGIT ONE}"):
+            self.assertEqual(self.run_handler("QUERY", "ledger", day=day), expected)
+        self.assertEqual(self.run_handler("QUERY", "workshop"), before)
+
+    def test_end_day_replies(self) -> None:
+        self.assertEqual(
+            self.run_handler("EVENT", "end_day", request_id="first", revision=0, accept_late=False),
+            {"ok": False, "error": "Start or continue a world first."},
+        )
+        self.run_handler("EVENT", "new_game", **START)
+        self.assertEqual(
+            self.run_handler(
+                "EVENT", "end_day", request_id="locked", revision=1, accept_late=False
+            ),
+            {"ok": False, "error": "That part of the Workshop is still locked."},
+        )
+        independent_dawn(self.data)
+        intent = {"request_id": "night", "revision": 1, "accept_late": False}
+        self.assertEqual(
+            self.run_handler("EVENT", "end_day", **intent),
+            {"ok": False, "error": "You cannot do that in this part of the day."},
+        )
+        self.run_handler("EVENT", "phase", request_id="afternoon", revision=1, to="afternoon")
+        self.run_handler("EVENT", "phase", request_id="night-three", revision=2, to="night")
+        intent["revision"] = 3
+        before = self.run_handler("QUERY", "workshop")
+        with interrupt_receipt(self.data):
+            self.assertEqual(
+                self.run_handler("EVENT", "end_day", **intent),
+                {"ok": False, "error": "Something went wrong. Try again."},
+            )
+        self.assertEqual(self.run_handler("QUERY", "workshop"), before)
+        result = self.run_handler("EVENT", "end_day", **intent)
+        self.assertEqual(
+            result["changes"], {"ap": 5, "gold": -5, "stock": [], "discoveries": [], "trust": 0}
+        )
+        self.assertEqual(result["balance"], 115)
+        self.assertEqual(self.run_handler("EVENT", "end_day", **intent), result)
+        self.assertEqual(
+            self.run_handler("EVENT", "end_day", **{**intent, "request_id": "again"}),
+            {"ok": False, "error": "The Workshop changed. Review it and try again."},
+        )
 
     # pana:tests (npm run trick:add inserts handler tests above this line)
 

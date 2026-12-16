@@ -1,5 +1,7 @@
 import { Loom } from './loom.svelte';
 import {
+  deliverEvent,
+  endDayEvent,
   phaseEvent,
   type Phase,
   draftEvent,
@@ -54,6 +56,7 @@ type Recovery =
   | { phase: 'confirmed'; event: string; recovered: boolean; result: EventResult };
 
 export type BookSelection = number | 'morning' | null;
+export type LedgerSelection = { run: number; night: number; day: number };
 
 function readError(error: unknown) {
   return error instanceof HandlerError ? error.message : 'Check your connection and try again.';
@@ -370,6 +373,11 @@ export class Workshop {
       );
   }
 
+  async endDay(reviewed: Pick<WorkshopReply, 'revision'>, accept_late: boolean) {
+    const intent = this.reviewedIntent(reviewed);
+    if (intent) await this.submit(endDayEvent, { ...intent, accept_late }, this.api.endDay);
+  }
+
   async changePhase(reviewed: WorkshopReply, to: Phase['to']) {
     const intent = this.reviewedIntent(reviewed);
     if (intent) await this.submit(phaseEvent, { ...intent, to }, this.api.phase);
@@ -577,6 +585,23 @@ export class Workshop {
     );
   }
 
+  async deliver(reviewed: CommissionReply) {
+    if (
+      this.decisionPending ||
+      this.terms !== reviewed ||
+      this.order !== reviewed.letter.id ||
+      this.view?.workshop.summary?.phase !== 'night' ||
+      reviewed.letter.status !== 'crafted' ||
+      !reviewed.dream ||
+      reviewed.projectedPayout === null ||
+      reviewed.trustDelta === null
+    )
+      return;
+    const intent = this.reviewedIntent(reviewed);
+    if (intent)
+      await this.submit(deliverEvent, { ...intent, order: reviewed.letter.id }, this.api.deliver);
+  }
+
   async decide(reviewed: CommissionReply, choice: Decision['choice']) {
     if (this.decisionPending || this.terms !== reviewed || this.order !== reviewed.letter.id)
       return;
@@ -617,6 +642,22 @@ export class Workshop {
       }
     } finally {
       if (request === this.letterRequest) this.letterLoading = false;
+    }
+  }
+
+  ledgerSelection = $state.raw<LedgerSelection | null>(null);
+  ledgerReady: Promise<void> | null = null;
+
+  async readLedger(day: number, revision: number) {
+    try {
+      const ledger = await this.api.ledger({ day: String(day) });
+      if (ledger.revision !== revision || this.view?.workshop.revision !== revision) {
+        if (ledger.revision > this.revision) await this.refresh();
+        throw new HandlerError(STALE);
+      }
+      return ledger;
+    } catch (error) {
+      throw new Error(readError(error), { cause: error });
     }
   }
 
@@ -695,6 +736,15 @@ export class Workshop {
             : workshop.townSequence < previous.townSequence)
         )
           continue;
+        // Chat can advance the day or replace the Workshop. Let the current
+        // morning show its own replies when the night receipt is out of date.
+        const notice = this.recovery;
+        if (
+          notice?.phase === 'confirmed' &&
+          (notice.event === endDayEvent || notice.event === deliverEvent) &&
+          notice.result.revision < workshop.revision
+        )
+          this.recovery = null;
         if (run !== priorRun) {
           window.clearTimeout(this.draftTimer);
           this.closeLoom(true);
@@ -724,7 +774,7 @@ export class Workshop {
         }
         if (this.order && workshop.revision !== previous?.revision) {
           const keep = run === priorRun && workshop.letters.some((l) => l.id === this.order);
-          void this.inspect(keep ? this.order : null);
+          await this.inspect(keep ? this.order : null);
         }
         if (this.selection === 'morning' && run !== priorRun) void this.readBook(null);
         if (this.selection === 0 && workshop.bookCount !== previous?.bookCount)

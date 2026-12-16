@@ -3,15 +3,22 @@
 //
 // In the browser console:
 //   localStorage.mockMode = 'empty' | 'error' | 'slow' | 'unreadable' | ''   then reload
+import { closeDay, workshopLetters, type DawnState } from './dawn';
+import { recordTransfers, readLedger, type LedgerHistory } from './ledger';
 import { readPreview, payout, evaluate } from './preview';
 import { readSupplies } from './supplies';
+import { grantMilestones } from './milestones';
 import { validDream } from './dream';
+import { queryInteger } from './integer';
 import { nightLocked, needsLesson, phaseTarget } from '../lib/phase';
 import { freePlaces, outstanding } from '../lib/counter';
 import { visitors, fees, domains, ingredients, routes } from '../../../backend/catalog-1.json';
 import { starterStock } from '../lib/starters';
 import { heading, publicPage, readable } from './book';
 import type {
+  Deliver,
+  DeliverReply,
+  EndDay,
   Phase,
   PhaseReply,
   Weave,
@@ -20,7 +27,6 @@ import type {
   SaveDraftReply,
   AskClue,
   AskClueReply,
-  BookPage,
   CommissionReply,
   Decision,
   DecideReply,
@@ -38,17 +44,24 @@ import type {
 import type { QueryParams, TrickSdk } from '../lib/sdk';
 
 type EventInput =
-  Phase | Preferences | NewGame | RepairLoom | AskClue | Decision | SaveDraft | Weave;
+  | EndDay
+  | Deliver
+  | Phase
+  | Preferences
+  | NewGame
+  | RepairLoom
+  | AskClue
+  | Decision
+  | SaveDraft
+  | Weave;
 
-interface Db {
+interface Db extends LedgerHistory, DawnState {
   count: number;
-  discoveries?: string[];
+  visitedRoutes?: string[];
+  deliveries?: number;
   stock?: Record<string, number>;
-  bundleClaimed?: boolean;
   traded?: boolean;
   workshop?: WorkshopReply;
-  book?: BookPage[];
-  dreams?: (Dream & { run: number })[];
   receipts?: Record<
     string,
     {
@@ -62,12 +75,11 @@ interface Db {
 const KEY = 'mock-com.juanelojga.dreamsmith';
 const seed = (): Db => ({ count: 0 });
 
-function workshop(db: Db): WorkshopReply {
+function workshop(db: Db, ranked = false): WorkshopReply {
   if (db.workshop) {
-    const letters = db.workshop.letters
-      .filter((l) => l.status !== 'declined' && l.status !== 'expired')
-      .map((letter) => (letter.status === 'resolved' ? letter : { ...letter, reply: null }));
-    return { ...db.workshop, letters };
+    const { letters, summary } = db.workshop;
+    const dawn = ranked && summary ? db.closedDays?.[summary.day - 1] : undefined;
+    return { ...db.workshop, letters: workshopLetters(letters, ranked ? db.highlights : [], dawn) };
   }
   return {
     ok: true,
@@ -96,6 +108,8 @@ const common = {
   revision: 'a whole number',
 };
 const schemas = {
+  deliver: { ...common, order: 'text' } satisfies Record<keyof Deliver, string>,
+  end_day: { ...common, accept_late: 'true or false' } satisfies Record<keyof EndDay, string>,
   phase: { ...common, to: 'text' } satisfies Record<keyof Phase, string>,
   weave: { ...common, order: 'text', slots: 'text' } satisfies Record<keyof Weave, string>,
   save_draft: {
@@ -159,18 +173,30 @@ function commit(db: Db, event: keyof typeof schemas, input: Record<string, unkno
   if (current.revision !== revision)
     return reject('The Workshop changed. Review it and try again.');
   const outcome =
-    'scene' in payload
-      ? checkpoint(db, workshop(db), payload)
-      : 'slots' in payload
-        ? weave(db, current, payload)
-        : applyEvent(current, payload);
+    'accept_late' in payload
+      ? closeDay(db, current, payload)
+      : 'scene' in payload
+        ? checkpoint(db, workshop(db), payload)
+        : 'slots' in payload
+          ? weave(db, current, payload)
+          : event === 'deliver'
+            ? deliver(db, current, payload as Deliver)
+            : applyEvent(current, payload);
   if (!outcome.ok) return outcome;
   const { result, updated } = outcome;
   if (event === 'new_game') {
+    db.highlights = [];
+    db.featured = {};
+    delete db.latestNeighbor;
+    delete db.latestRoute;
+    db.visitedRoutes = [];
     db.discoveries = [];
+    db.deliveries = 0;
+    db.deliveryOrders = [];
     db.stock = Object.fromEntries(starterStock.map(({ item, quantity }) => [item, quantity]));
     db.bundleClaimed = db.traded = false;
   }
+  recordTransfers(db, event, current, result);
   db.workshop = { ...current, ...updated, revision: result.revision, summary: result.summary };
   db.receipts = {
     ...db.receipts,
@@ -313,7 +339,84 @@ function weave(db: Db, current: WorkshopReply, { request_id, revision, order, sl
   return { ok: true as const, result, updated };
 }
 
-function applyEvent(current: WorkshopReply, payload: Exclude<EventInput, SaveDraft | Weave>) {
+function trustDelta(trust: number, match: number) {
+  const change = match >= 85 ? 8 : match >= 70 ? 4 : match >= 50 ? 0 : -3;
+  return Math.min(100, Math.max(0, trust + change)) - trust;
+}
+
+function deliveryInfluence(visitor: string, dream: Dream) {
+  const primary = visitors[visitor as keyof typeof visitors].domain;
+  const sequence = dream.slots
+    .split(',')
+    .map((item) => ingredients[item as keyof typeof ingredients].domain);
+  const frequency = (domain: string) => sequence.filter((d) => d === domain).length;
+  const secondary = sequence.reduce((first, d) => (frequency(d) > frequency(first) ? d : first));
+  return Object.keys(domains).map((domain) =>
+    domain === primary ? dream.match : domain === secondary ? dream.match / 2 : 0,
+  );
+}
+
+function deliver(db: Db, current: WorkshopReply, { request_id, revision, order }: Deliver) {
+  const { summary, letters } = current;
+  if (summary?.status !== 'active') return reject('Start or continue a world first.');
+  if (!summary.repaired) return reject('That part of the Workshop is still locked.');
+  if (summary.phase !== 'night') return reject('You cannot do that in this part of the day.');
+  const letter = letters.find((l) => l.id === order);
+  if (!letter) return reject('That Commission is unavailable.');
+  if (letter.status !== 'crafted') return reject('That step is already complete or unavailable.');
+  const dream = db.dreams?.find(
+    (d) => d.run === summary.run && d.order === order && d.id === letter.dream,
+  );
+  if (!dream || !validDream(dream)) return reject('Something went wrong. Try again.');
+  const gold = payout(letter, dream.match);
+  const trust = trustDelta(letter.trust, dream.match);
+  const influenceDelta = deliveryInfluence(letter.visitor, dream);
+  const delivered = {
+    ...letter,
+    status: 'delivered' as const,
+    payout: gold,
+    trust: letter.trust + trust,
+    reply: null,
+  };
+  const unlocks = [...current.unlocks];
+  if (
+    !unlocks.includes('market') &&
+    letters.some((l) => l.status === 'delivered' || l.status === 'resolved')
+  )
+    unlocks.push('market');
+  db.deliveries = (db.deliveries ?? 0) + 1;
+  (db.deliveryOrders ??= []).push(order);
+  const stock = grantMilestones(db, unlocks);
+  const result = {
+    ok: true,
+    request_id,
+    revision: revision + 1,
+    summary: { ...summary, gold: summary.gold + gold },
+    changes: { gold, ap: 0, stock, discoveries: [], trust },
+    letter: delivered,
+    payout: gold,
+    influenceDelta,
+  } satisfies DeliverReply;
+  const updated = {
+    letters: letters.map((l) =>
+      l.id === order
+        ? delivered
+        : l.visitor === letter.visitor
+          ? { ...l, trust: delivered.trust }
+          : l,
+    ),
+    unlocks,
+    influence: current.influence.map((n, i) => n + influenceDelta[i]),
+    nextStep:
+      summary.day === 1 ? "Close the ledger for Orion's reply." : "Review tonight's ledger.",
+  };
+  return { ok: true as const, result, updated };
+}
+
+function applyEvent(
+  current: WorkshopReply,
+  payload: Exclude<EventInput, SaveDraft | Weave | EndDay>,
+) {
   if ('replace' in payload) return startWorkshop(current, payload);
   if ('music' in payload) return savePreferences(current, payload);
   if ('to' in payload) return changePhase(current, payload);
@@ -530,7 +633,7 @@ const acknowledgement = new Map([
 const handlers: { query: Record<string, Handler>; event: Record<string, Handler> } = {
   query: {
     overview: (db) => ({ ok: true, count: db.count }),
-    workshop: (db) => workshop(db),
+    workshop: (db) => workshop(db, true),
     receipt: (db, { request_id }, role) => {
       if (typeof request_id !== 'string') return { ok: false, error: 'Missing request_id.' };
       if (blank.test(request_id)) return { ok: false, error: 'A request ID is required.' };
@@ -555,10 +658,8 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     },
     book: (db, { entry }) => {
       if (entry === undefined) return { ok: false, error: 'Missing entry.' };
-      const raw = String(entry).trim();
-      if (!/^[+-]?\d(?:_?\d)*$/.test(raw))
-        return { ok: false, error: 'entry must be a whole number.' };
-      const id = Number(raw.replaceAll('_', ''));
+      const id = queryInteger(entry);
+      if (id === null) return { ok: false, error: 'entry must be a whole number.' };
       const revision = db.workshop?.revision ?? 0;
       const pages = db.book ?? [];
       if (id === 0) {
@@ -597,8 +698,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       if (letter.dream !== null && (!dream || !validDream(dream)))
         return reject('Something went wrong. Try again.');
       const match = letter.status === 'crafted' && dream ? dream.match : null;
-      const change =
-        match === null ? null : match >= 85 ? 8 : match >= 70 ? 4 : match >= 50 ? 0 : -3;
+
       const visitor = visitors[letter.visitor as keyof typeof visitors];
       const daytime = summary.phase !== 'night';
       return {
@@ -613,8 +713,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
         canAccept: daytime && letter.status === 'available' && freePlaces(letters) > 0,
         dream,
         projectedPayout: match === null ? null : payout(letter, match),
-        trustDelta:
-          change === null ? null : Math.min(100, Math.max(0, letter.trust + change)) - letter.trust,
+        trustDelta: match === null ? null : trustDelta(letter.trust, match),
       } satisfies CommissionReply;
     },
     supplies: (db) => {
@@ -631,6 +730,7 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
       if (order && !letter) return reject('That Commission is unavailable.');
       return readPreview(summary, revision, letter, String(slots), db.stock, db.discoveries);
     },
+    ledger: (db, { day }) => readLedger(db, workshop(db), day),
     // pana:mock-query (npm run trick:add inserts query handlers above this line)
   },
   event: {
@@ -642,11 +742,23 @@ const handlers: { query: Record<string, Handler>; event: Record<string, Handler>
     save_draft: (db, input) => commit(db, 'save_draft', input),
     weave: (db, input) => commit(db, 'weave', input),
     phase: (db, input) => commit(db, 'phase', input),
+    deliver: (db, input) => commit(db, 'deliver', input),
+    end_day: (db, input) => commit(db, 'end_day', input),
     // pana:mock-event (npm run trick:add inserts event handlers above this line)
   },
 };
 
-const read = (): Db => JSON.parse(localStorage.getItem(KEY) || 'null') || seed();
+function read(): Db {
+  const db: Db = JSON.parse(localStorage.getItem(KEY) || 'null') || seed();
+  // Earlier mock saves stored the Workshop presentation directly on the letters.
+  if (db.workshop && !db.highlights && db.workshop.letters.some((l) => l.highlighted)) {
+    const letters = db.workshop.letters;
+    db.highlights = letters.filter((l) => l.highlighted).map((l) => l.id);
+    for (const letter of letters) delete letter.highlighted;
+    letters.sort((a, b) => b.dueDay - a.dueDay || a.id.localeCompare(b.id));
+  }
+  return db;
+}
 const write = (db: Db) => localStorage.setItem(KEY, JSON.stringify(db));
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

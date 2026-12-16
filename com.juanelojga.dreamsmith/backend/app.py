@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -390,10 +391,10 @@ def world_summary(world: sqlite3.Row) -> dict[str, object]:
     }
 
 
-def resume(conn: sqlite3.Connection, run: int) -> dict[str, object]:
+def resume(conn: sqlite3.Connection, run: int, *, ranked: bool = False) -> dict[str, object]:
     world = conn.execute(
         """
-        SELECT w.*, c.tree_stage, c.influence, t.sequence
+        SELECT w.*, c.tree_stage, c.influence, t.sequence, t.highlights
         FROM worlds w JOIN cycles c ON (c.run,c.cycle) = (w.id,w.cycle)
         JOIN town t ON t.run = w.id WHERE w.id = ? AND w.status = 'active'
     """,
@@ -402,6 +403,25 @@ def resume(conn: sqlite3.Connection, run: int) -> dict[str, object]:
     require(world is not None)
     catalog = load_catalog(world["content_version"])
     letters = read_letters(conn, run, catalog)
+    highlights = json.loads(world["highlights"])
+    if ranked and world["day"] > 1:
+        # Carried work can be due days before the morning its reply appears.
+        deliveries = conn.execute(
+            """SELECT source FROM ledger_lines
+               WHERE run=? AND day=? AND kind='Delivery' ORDER BY id""",
+            (run, world["day"] - 1),
+        )
+        reply_order = {row["source"]: i for i, row in enumerate(deliveries, 1)}
+        for letter in letters:
+            if letter["id"] in highlights:
+                letter["highlighted"] = True
+            if letter["id"] in reply_order and letter["status"] == "resolved":
+                letter["replyOrder"] = reply_order[letter["id"]]
+        letters.sort(
+            key=lambda letter: (
+                highlights.index(letter["id"]) if letter["id"] in highlights else len(highlights)
+            )
+        )
     draft = read_draft(conn, world, catalog, letters)
     influence = json.loads(world["influence"])
     require(isinstance(influence, list) and len(influence) == len(DOMAINS))
@@ -462,7 +482,7 @@ def workshop() -> Result:
             "bookCount": conn.execute("SELECT COUNT(*) FROM years").fetchone()[0],
         }
         if profile["current_run"] is not None:
-            return {**common, **resume(conn, profile["current_run"])}
+            return {**common, **resume(conn, profile["current_run"], ranked=True)}
         require(conn.execute("SELECT 1 FROM worlds WHERE status = 'active'").fetchone() is None)
         load_catalog(CONTENT_VERSION)
         return {
@@ -854,14 +874,21 @@ def read_ledger(conn: sqlite3.Connection, day: int) -> dict[str, Any]:
     record = conn.execute("SELECT * FROM days WHERE run=? AND day=?", (run, day)).fetchone()
     require(record is not None)
     transfers = conn.execute(
-        """SELECT kind, source, gold_delta AS gold, ap_delta AS ap, stock_delta
+        """SELECT kind, source, gold_delta AS gold, ap_delta AS ap, stock_delta, detail
            FROM ledger_lines WHERE run=? AND day=? ORDER BY id""",
         (run, day),
     )
-    lines = [
-        read_ledger_line({**row, "stock": json.loads(row["stock_delta"])}, catalog)
-        for row in transfers
-    ]
+    lines = []
+    for row in transfers:
+        line = read_ledger_line({**row, "stock": json.loads(row["stock_delta"])}, catalog)
+        if row["kind"] == "Delivery":
+            detail = json.loads(row["detail"])
+            if "dream" in detail:
+                delta = detail["influenceDelta"]
+                require(type(detail["dream"]) is int and len(delta) == len(DOMAINS))
+                require(all(type(n) in (int, float) and n >= 0 for n in delta))
+                line.update(dream=detail["dream"], influenceDelta=delta)
+        lines.append(line)
     revenue = sum(line["gold"] for line in lines if line["gold"] > 0)
     purchases = -sum(
         line["gold"] for line in lines if line["gold"] < 0 and line["kind"] != "Overhead"
@@ -1507,6 +1534,338 @@ def change_phase(
         "summary": {**world_summary(world), "phase": to},
         "changes": {"gold": 0, "ap": 0, "stock": [], "discoveries": [], "trust": 0},
         "outstanding": outstanding_letters(letters),
+    }
+
+
+@trick.handler("deliver")
+def deliver() -> Result:
+    request_id = trick.payload("request_id")
+    revision = trick.payload("revision", int)
+    order = trick.payload("order")
+    return commit_event("deliver", request_id, revision, {"order": order}, pay_commission)
+
+
+def grant_milestones(
+    conn: sqlite3.Connection, world: sqlite3.Row, catalog: dict[str, Any]
+) -> list[dict[str, Any]]:
+    cycle = (world["id"], world["cycle"])
+    progress = conn.execute(
+        "SELECT tree_stage, deliveries, routes FROM cycles WHERE run=? AND cycle=?", cycle
+    ).fetchone()
+    routes = len(set(json.loads(progress["routes"])))
+    stages = ("locked", "rooted", "blooming")
+    stage = progress["tree_stage"]
+    gifts: list[dict[str, Any]] = []
+    for target in stages[stages.index(stage) + 1 :]:
+        rule = catalog["milestones"][target]
+        if progress["deliveries"] < rule["deliveries"] and routes < rule["routes"]:
+            break
+        gifts.extend({"item": item, "quantity": 1} for item in rule["grants"])
+        stage = target
+    if gifts:
+        conn.execute("UPDATE cycles SET tree_stage=? WHERE run=? AND cycle=?", (stage, *cycle))
+        conn.executemany(
+            """INSERT INTO stock(run,item,quantity) VALUES (?,?,1)
+               ON CONFLICT(run,item) DO UPDATE SET quantity=quantity+1""",
+            [(world["id"], gift["item"]) for gift in gifts],
+        )
+    return gifts
+
+
+def delivery_influence(catalog: dict[str, Any], visitor: str, dream: dict[str, Any]) -> list[float]:
+    primary = catalog["visitors"][visitor]["domain"]
+    # Counter breaks equal counts by first occurrence in socket order.
+    domains = Counter(catalog["ingredients"][item]["domain"] for item in dream["slots"].split(","))
+    secondary = domains.most_common(1)[0][0]
+    delta: list[float] = [0] * len(DOMAINS)
+    delta[DOMAINS.index(primary)] = dream["match"]
+    if secondary != primary:
+        delta[DOMAINS.index(secondary)] = dream["match"] / 2
+    return delta
+
+
+def pay_commission(
+    conn: sqlite3.Connection, profile: sqlite3.Row, fields: dict[str, Any]
+) -> dict[str, object]:
+    if profile["phase"] != "night":
+        raise Fail("You cannot do that in this part of the day.")
+    order = fields["order"]
+    world, catalog, letters = current_letters(conn, include_order=order)
+    letter = find_letter(letters, order)
+    if letter["status"] != "crafted":
+        raise Fail("That step is already complete or unavailable.")
+    run, day, visitor = world["id"], world["day"], letter["visitor"]
+    dream = read_dream(conn, run, order, catalog)
+    payout, trust = projection(letter, dream["match"])
+    delta = delivery_influence(catalog, visitor, dream)
+    conn.execute(
+        """UPDATE commissions SET status='delivered', delivered_day=?, payout=?
+           WHERE run=? AND id=?""",
+        (day, payout, run, order),
+    )
+    conn.execute(
+        "UPDATE visitors SET trust=trust+? WHERE run=? AND visitor=?", (trust, run, visitor)
+    )
+    conn.execute(
+        """UPDATE worlds SET gold=gold+?,
+           market_open=market_open OR EXISTS (
+               SELECT 1 FROM commissions WHERE run=? AND delivered_day IS NOT NULL AND id<>?
+           ) WHERE id=?""",
+        (payout, run, order, run),
+    )
+    cycle = (run, world["cycle"])
+    previous = conn.execute(
+        "SELECT influence FROM cycles WHERE run=? AND cycle=?", cycle
+    ).fetchone()[0]
+    totals = [a + b for a, b in zip(json.loads(previous), delta, strict=True)]
+    conn.execute(
+        "UPDATE cycles SET deliveries=deliveries+1, influence=? WHERE run=? AND cycle=?",
+        (json.dumps(totals), *cycle),
+    )
+    stock = grant_milestones(conn, world, catalog)
+    detail = {
+        "dream": dream["id"],
+        "visitor": visitor,
+        "slots": dream["slots"],
+        "influenceDelta": delta,
+    }
+    conn.execute(
+        """INSERT INTO ledger_lines(run,day,kind,source,gold_delta,ap_delta,stock_delta,detail)
+           VALUES (?,?,'Delivery',?,?,0,?,?)""",
+        (run, day, order, payout, json.dumps(stock), json.dumps(detail)),
+    )
+    return {
+        "summary": {**world_summary(world), "gold": world["gold"] + payout},
+        "changes": {"gold": payout, "ap": 0, "stock": stock, "discoveries": [], "trust": trust},
+        "letter": {
+            **letter,
+            "status": "delivered",
+            "payout": payout,
+            "trust": letter["trust"] + trust,
+        },
+        "payout": payout,
+        "influenceDelta": delta,
+    }
+
+
+@trick.handler("ledger")
+def ledger() -> Result:
+    day = trick.param("day", int)
+    with trick.db() as conn:
+        conn.execute("PRAGMA query_only = ON")
+        return read_ledger(conn, day)
+
+
+@trick.handler("end_day")
+def end_day() -> Result:
+    request_id = trick.payload("request_id")
+    revision = trick.payload("revision", int)
+    accept_late = trick.payload("accept_late", bool)
+    return commit_event("end_day", request_id, revision, {"accept_late": accept_late}, close_day)
+
+
+HIGHLIGHT_LIMIT = 4
+STRONG_MATCH = 85
+FAIR_MATCH = 50
+DAWN_AP = 6
+
+
+def resolve_replies(
+    conn: sqlite3.Connection, run: int, day: int, catalog: dict[str, Any]
+) -> tuple[list[dict[str, str]], list[str]]:
+    queue = conn.execute(
+        """SELECT c.id, c.visitor, d.match, v.best_scene FROM ledger_lines l
+        JOIN commissions c ON c.run=l.run AND c.id=l.source
+        JOIN dreams d ON d.run=c.run AND d.commission=c.id
+        JOIN visitors v ON v.run=c.run AND v.visitor=c.visitor
+        WHERE l.run=? AND l.day=? AND l.kind='Delivery' AND c.status='delivered'
+        ORDER BY l.id""",
+        (run, day),
+    ).fetchall()
+    replies = []
+    discoveries = []
+    for row in queue:
+        visitor = row["visitor"]
+        bands = catalog["visitors"][visitor]["replies"]
+        band = 0 if row["match"] >= STRONG_MATCH else 1 if row["match"] >= FAIR_MATCH else 2
+        text = bands[band]
+        best = row["best_scene"]
+        if best is None or band < bands.index(best):
+            best = text
+        conn.execute(
+            "UPDATE visitors SET last_reply=?, best_scene=? WHERE run=? AND visitor=?",
+            (text, best, run, visitor),
+        )
+        conn.execute(
+            "UPDATE commissions SET status='resolved', reply=? WHERE run=? AND id=?",
+            (text, run, row["id"]),
+        )
+        discovery = next(k for k, v in catalog["discoveries"].items() if v == visitor)
+        if conn.execute(
+            "INSERT OR IGNORE INTO discoveries VALUES (?,?,?,?)", (run, discovery, day, row["id"])
+        ).rowcount:
+            discoveries.append(discovery)
+        replies.append({"visitor": visitor, "text": text})
+    return replies, discoveries
+
+
+def highlight_visitors(
+    conn: sqlite3.Connection, world: sqlite3.Row, catalog: dict[str, Any], eligible: list[str]
+) -> None:
+    run, day = world["id"], world["day"] + 1
+    featured = json.loads(
+        conn.execute("SELECT last_featured FROM town WHERE run=?", (run,)).fetchone()[0]
+    )
+    table = list(catalog["visitors"])
+    rotation = (world["seed"] + day) % len(table)
+    tied = [v for v in table[rotation:] + table[:rotation] if v in eligible]
+    selected: list[str] = []
+
+    def add(visitor: str) -> None:
+        if visitor in eligible and visitor not in selected and len(selected) < HIGHLIGHT_LIMIT:
+            selected.append(visitor)
+
+    change = conn.execute(
+        "SELECT visitor FROM town_news WHERE run=? ORDER BY sequence DESC LIMIT 1", (run,)
+    ).fetchone()
+    if change:
+        add(change["visitor"])
+    celebration = conn.execute(
+        """SELECT destiny FROM years
+           WHERE run=? AND json_extract(snapshot,'$.ledger[#-1].day')=?
+           ORDER BY cycle DESC LIMIT 1""",
+        (run, world["day"]),
+    ).fetchone()
+    if celebration:
+        for visitor in eligible:
+            if catalog["visitors"][visitor]["domain"] == celebration["destiny"]:
+                add(visitor)
+                break
+    remaining = [v for v in tied if v not in selected]
+    if remaining:
+        add(min(remaining, key=lambda v: featured.get(v, 0)))
+    delivery = conn.execute(
+        """SELECT c.visitor, r.slots FROM ledger_lines l
+        JOIN commissions c ON c.run=l.run AND c.id=l.source
+        JOIN dreams d ON d.run=c.run AND d.commission=c.id
+        JOIN recipes r ON r.run=d.run AND r.id=d.recipe
+        WHERE l.run=? AND l.kind='Delivery' ORDER BY l.id DESC LIMIT 1""",
+        (run,),
+    ).fetchone()
+    if delivery:
+        add(delivery["visitor"])
+    trip = conn.execute(
+        "SELECT source FROM ledger_lines WHERE run=? AND kind='Gather' ORDER BY id DESC LIMIT 1",
+        (run,),
+    ).fetchone()
+    if trip:
+        add(catalog["routes"][trip["source"]]["visitor"])
+    if delivery:
+        motifs = {catalog["ingredients"][item]["motif"] for item in delivery["slots"].split(",")}
+        for visitor in tied:
+            if catalog["visitors"][visitor]["required"] in motifs:
+                add(visitor)
+    for visitor in tied:
+        add(visitor)
+    featured.update(dict.fromkeys(selected, day))
+    conn.execute(
+        """UPDATE town SET highlights=?,last_featured=?,
+                    cursor_utc=CASE WHEN ?=1 THEN ? ELSE cursor_utc END WHERE run=?""",
+        (
+            json.dumps([f"{day}{v}" for v in selected]),
+            json.dumps(featured),
+            world["day"],
+            int(time.time()),
+            run,
+        ),
+    )
+
+
+def open_morning(
+    conn: sqlite3.Connection, world: sqlite3.Row, catalog: dict[str, Any], ledger: dict[str, Any]
+) -> None:
+    run, day = world["id"], world["day"] + 1
+    conn.execute(
+        "UPDATE worlds SET day=?, gold=?,ap=?, phase='morning' WHERE id=?",
+        (day, ledger["closing"], DAWN_AP, run),
+    )
+    conn.execute(
+        "INSERT INTO days(run,day,opening,closed,bundle_claimed) VALUES (?,?,?,0,0)",
+        (run, day, ledger["closing"]),
+    )
+    conn.execute(
+        "UPDATE commissions SET status='expired' WHERE run=? AND status='available'", (run,)
+    )
+    conn.executemany(
+        "UPDATE commissions SET late=1 WHERE run=? AND id=?",
+        [(run, order) for order in ledger["warnings"]],
+    )
+    conn.execute(
+        """UPDATE drafts SET commission=NULL,slots='' WHERE run=? AND commission IN
+        (SELECT id FROM commissions WHERE run=? AND status IN ('resolved','expired','declined'))""",
+        (run, run),
+    )
+    conn.execute(
+        """UPDATE drafts SET selection='',scene='04' WHERE run=? AND (
+           scene IN ('02','03','22','23') OR
+           (scene IN ('17','18','20') AND commission IS NULL AND slots='' AND selection=''))""",
+        (run,),
+    )
+    carried = {letter["visitor"] for letter in ledger["outstanding"]}
+    eligible = [v for v in catalog["visitors"] if v not in carried]
+    conn.executemany(
+        """INSERT INTO commissions(run,id,visitor,due_day,status,late)
+                     VALUES (?,?,?,?,'available',0)""",
+        [(run, f"{day}{v}", v, day) for v in eligible],
+    )
+    highlight_visitors(conn, world, catalog, eligible)
+
+
+def close_day(
+    conn: sqlite3.Connection, profile: sqlite3.Row, fields: dict[str, Any]
+) -> dict[str, object]:
+    run, day = profile["current_run"], profile["day"]
+    world, catalog, letters = current_letters(conn)
+    if day == 1 and not any(
+        letter["id"] == "1ORI" and letter["status"] == "delivered" for letter in letters
+    ):
+        raise Fail("Finish Orion's lesson first.")
+    if world["phase"] != "night":
+        raise Fail("You cannot do that in this part of the day.")
+    ledger = read_ledger(conn, day)
+    if ledger["warnings"] and not fields["accept_late"]:
+        raise Fail("Review the late fees before ending the day.")
+    overhead = ledger["overhead"]
+    require(not ledger["closed"] and ledger["closing"] == world["gold"] - overhead)
+    conn.execute(
+        """UPDATE days SET closed=1,closing=?,overhead=?,waived=? WHERE run=? AND day=?""",
+        (ledger["closing"], overhead, ledger["waived"], run, day),
+    )
+    lines = [(run, day, "Overhead", -overhead, 0)]
+    if world["ap"]:
+        lines.append((run, day, "Unused AP", 0, -world["ap"]))
+    lines.append((run, day + 1, "Dawn", 0, DAWN_AP))
+    conn.executemany(
+        """INSERT INTO ledger_lines(run,day,kind,source,gold_delta,ap_delta,stock_delta,detail)
+                         VALUES (?,?,?,'end_day',?,?,'[]','{}')""",
+        lines,
+    )
+    replies, discoveries = resolve_replies(conn, run, day, catalog)
+    open_morning(conn, world, catalog, ledger)
+    morning = resume(conn, run, ranked=True)
+    return {
+        "summary": morning["summary"],
+        "closedDay": day,
+        "balance": ledger["closing"],
+        "replies": replies,
+        "letters": morning["letters"],
+        "changes": {
+            "gold": -overhead,
+            "ap": DAWN_AP - world["ap"],
+            "stock": [],
+            "discoveries": discoveries,
+            "trust": 0,
+        },
     }
 
 

@@ -1,9 +1,32 @@
 <script lang="ts">
+  import { visitors } from '../../backend/catalog-1.json';
+  import type { Letter } from './lib/api';
+  let { letters = [] }: { letters?: Letter[] } = $props();
+  // The catalog orders replies from strongest to weakest. A repeat visit cannot dim the window.
+  const detail = $derived(
+    visitors.ORI.replies.findIndex((reply) =>
+      letters.some(
+        (letter) =>
+          letter.visitor === 'ORI' && letter.status === 'resolved' && letter.reply === reply,
+      ),
+    ),
+  );
+  const captions = [
+    'Orion’s telescope glows above the rooftops of Somnara.',
+    'Orion’s shutters stand open over Somnara.',
+    'A candle shines in Orion’s window.',
+  ];
   const stars = Array.from({ length: 65 }, (_, i) => i);
 </script>
 
 <!-- The Workshop window, looking out over Somnara. -->
-<svg viewBox="0 0 540 330" aria-hidden="true" class="window">
+<svg
+  viewBox="0 0 540 330"
+  role="img"
+  aria-label={captions[detail]}
+  aria-hidden={detail < 0}
+  class="window"
+>
   <defs>
     <linearGradient id="sky" x2="0" y2="1">
       <stop stop-color="var(--sky-top)" />
@@ -87,6 +110,38 @@
   <path stroke="#332044" fill="#332044" d="M350 209v34m-29 0h42l-9 5h-23z" />
   <path fill="#14152f" d="M0 287H540V330H0z" />
   <path stroke="#b57055" stroke-width="2" d="M0 287H540" />
+  {#if detail === 0}
+    <g transform="translate(378 192)" stroke-linejoin="round">
+      <circle cx="-35" cy="-22" r="54" fill="url(#glow)" />
+      <path d="M-34 95 0 3 33 95M0 3V95" stroke-width="7" stroke="#261e39" fill="none" />
+      <path d="M-34 95 0 3 33 95" stroke-width="2" stroke="#efbc78" fill="none" />
+      <g transform="rotate(27)" stroke="#30213f" stroke-width="3">
+        <path d="M-44-12H10V12H-44z" fill="#955337" />
+        <path d="M10-8H34V8H10zM34-5H48V5H34z" fill="#edb46d" />
+        <path d="M-51-16H-40V16H-51zM-11-13H-2V13H-11z" fill="#f2c484" />
+        <ellipse cx="-51" rx="5" ry="15" fill="#fff6b1" />
+        <circle cy="11" r="7" fill="#e3a868" />
+      </g>
+    </g>
+  {:else if detail === 1}
+    {#each [false, true] as right (right)}
+      <g transform={right ? 'translate(540 0) scale(-1 1)' : undefined}>
+        <path fill="#482f43" stroke="#271e3d" stroke-width="3" d="M0 0 31 17V279L0 287Z" />
+        <path stroke="#cf845c" stroke-width="2" d="M29 18V278M8 6V284" />
+        {#each [48, 209] as y (y)}
+          <path transform={'translate(0 ' + y + ')'} d="M0 0H22L26 5 22 10H0" fill="#201934" />
+          <circle cx="19" cy={y + 5} r="2.5" fill="#f5c977" />
+        {/each}
+      </g>
+    {/each}
+  {:else if detail === 2}
+    <g transform="translate(371 287)">
+      <circle cy="-53" r="50" fill="url(#glow)" />
+      <path d="M-20-9H20L12 0H-12Z" fill="#aa6341" stroke="#f2c484" stroke-width="2" />
+      <path d="M-8-10V-40Q0-36 8-40V-10Z" fill="#f6cd92" />
+      <path d="M0-43Q-11-45 0-64Q11-44 0-43" fill="#fff6b1" />
+    </g>
+  {/if}
   <!-- Cat and a curl of loose thread on the sill. -->
   <g fill="#14152f">
     <path

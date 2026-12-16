@@ -1,9 +1,11 @@
 <script lang="ts">
   import type { SupplyPlace } from './Supplies.svelte';
   import { starterStock } from './lib/starters';
+  import { outstanding } from './lib/counter';
   import type { Draft, WorkshopReply } from './lib/api';
   import type { Workshop } from './lib/workshop.svelte';
   import Seal from './Seal.svelte';
+  import Highlights from './Highlights.svelte';
   import FirstMorning from './FirstMorning.svelte';
   import { ingredients, visitors, scenes, routes } from '../../backend/catalog-1.json';
 
@@ -21,6 +23,11 @@
     room: Workshop;
   } = $props();
   let letters = $derived(save.letters);
+  const independent = $derived((save.summary?.day ?? 1) > 1);
+  const counter = $derived(independent ? outstanding(letters) : letters);
+  const replies = $derived(
+    letters.filter((l) => l.replyOrder).sort((a, b) => a.replyOrder! - b.replyOrder!),
+  );
   const jars: Record<string, { name: string }> = ingredients;
   const names: Record<string, { name: string }> = visitors;
   const destinations: Record<string, { title: string }> = scenes;
@@ -50,7 +57,7 @@
 </script>
 
 {#if draft}
-  {#if draft.scene !== '23'}
+  {#if draft.scene !== '23' && !(independent && draft.scene === '04')}
     <h2 tabindex="-1">{destinations[draft.scene]?.title ?? 'Workshop'}</h2>
   {/if}
   {#if draft.scene === '02'}
@@ -134,7 +141,15 @@
     </article>
   {/if}
 {/if}
-{#each letters as letter (letter.id)}
+{#if replies.length && save.summary?.phase === 'morning' && !(room.recovery?.phase === 'confirmed' && room.recovery.result.replies)}
+  <section aria-labelledby="dawn-replies" class="replies">
+    <h2 tabindex="-1" id="dawn-replies">Morning replies</h2>
+    {#each replies as reply (reply.id)}
+      <p>{names[reply.visitor].name} · {reply.reply}</p>
+    {/each}
+  </section>
+{/if}
+{#each counter as letter (letter.id)}
   <article>
     {#if draft?.order === letter.id}<p>Current Commission</p>{/if}
     <h3>
@@ -161,7 +176,27 @@
   </article>
 {/each}
 
+{#if independent}
+  {#if save.summary?.phase !== 'night'}
+    <Highlights {letters} {mail} />
+  {/if}
+  <button
+    type="button"
+    id="all-visitors"
+    class="pana-button pana-button--secondary"
+    onclick={() => mail(null)}
+  >
+    All visitors
+  </button>
+{/if}
+
 <style>
+  .replies {
+    margin-block: var(--pana-space-4);
+  }
+  .replies p + p {
+    margin-top: var(--pana-space-2);
+  }
   .seal {
     display: flex;
     align-items: center;
